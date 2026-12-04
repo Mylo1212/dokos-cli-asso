@@ -1250,125 +1250,406 @@ label.case {
   margin-top: 6px;
 }
 
-.carte > .tableau {
-  margin: 4px 0 12px;
+/* Teintes : Dokos (accent), Excel (vert tableur), Cegid Loop (ocre). */
+.vignette,
+.hero-acteur,
+.exemple-etape {
+  --teinte: var(--accent);
+  --teinte-douce: var(--accent-doux);
 }
 
-.schema-carte {
+.excel {
+  --teinte: var(--succes);
+  --teinte-douce: var(--succes-doux);
+}
+
+.cegid {
+  --teinte: var(--attention);
+  --teinte-douce: var(--attention-doux);
+}
+
+.vignette {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--teinte-douce);
+  color: var(--teinte);
+}
+
+.vignette .icone {
+  width: 22px;
+  height: 22px;
+}
+
+.vignette.grande {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: var(--teinte);
+  color: var(--surface);
+}
+
+.vignette.grande .icone {
+  width: 36px;
+  height: 36px;
+}
+
+/* Excel au centre */
+.tuto-hero {
+  container-type: inline-size;
+  margin-bottom: 8px;
+  padding: 22px 18px 18px;
+  border: 1px solid var(--bordure);
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--surface) 0%, var(--surface-douce) 100%);
+}
+
+.hero-schema {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 0.9fr) minmax(0, 1.25fr) minmax(96px, 0.9fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+
+.hero-acteur {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 10px;
+  border: 1.5px solid var(--teinte);
+  border-radius: 14px;
+  background: var(--surface);
+  text-align: center;
+}
+
+.hero-acteur strong {
+  font-size: 15px;
+}
+
+.hero-acteur span:last-child {
+  color: var(--texte-doux);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.hero-acteur.central {
+  padding: 22px 12px;
+  border-width: 2px;
+  background: var(--teinte-douce);
+  box-shadow: 0 6px 18px rgb(31 122 77 / 14%);
+}
+
+.hero-acteur.central strong {
+  font-size: 20px;
+}
+
+.hero-acteur.central span:last-child {
+  color: var(--texte);
+}
+
+.hero-liaison {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hero-fleche {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--texte-doux);
+}
+
+.hero-fleche strong {
+  color: var(--texte);
+  font-size: 12.5px;
+}
+
+.hero-fleche .trait,
+.exemple-passage .trait {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  color: var(--succes);
+}
+
+.hero-fleche .trait .icone {
+  width: 100%;
+  max-width: 72px;
+  height: 22px;
+  stroke-width: 2.2;
+}
+
+.hero-fleche.gauche .trait .icone {
+  transform: scaleX(-1);
+}
+
+.hero-message {
+  margin: 18px 0 0;
+  text-align: center;
+  font-size: 14px;
+}
+
+@container (max-width: 640px) {
+  .hero-schema {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hero-liaison {
+    flex-direction: row;
+    justify-content: center;
+    gap: 24px;
+  }
+
+  .hero-fleche .trait .icone {
+    transform: rotate(90deg);
+  }
+
+  .hero-fleche.gauche .trait .icone {
+    transform: rotate(-90deg);
+  }
+}
+
+/* Atouts */
+.atouts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.atout {
   padding: 16px;
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon);
+  background: var(--surface);
+  box-shadow: var(--ombre);
 }
 
-/* Le schéma garde une taille lisible : il défile plutôt que de rapetisser. */
-.schema-cadre {
+.atout h3 {
+  margin: 12px 0 4px;
+  font-size: 14.5px;
+}
+
+.atout p {
+  margin: 0;
+  color: var(--texte-doux);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* Avant, après */
+.comparaison td {
+  vertical-align: middle;
+  padding-top: 11px;
+  padding-bottom: 11px;
+}
+
+.comparaison .sans {
+  color: var(--texte-doux);
+}
+
+.comparaison .sans::before,
+.comparaison .avec::before {
+  display: inline-block;
+  width: 18px;
+  font-weight: 700;
+}
+
+.comparaison .sans::before {
+  content: "✕";
+  color: var(--erreur);
+}
+
+.comparaison .avec::before {
+  content: "✓";
+  color: var(--succes);
+}
+
+.comparaison .avec {
+  font-weight: 600;
+}
+
+.comparaison td:last-child,
+.comparaison th:last-child {
+  background: var(--succes-doux);
+}
+
+/* Exemple de bout en bout */
+.exemple {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 16px;
+}
+
+.exemple-etape {
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--bordure);
+  border-left: 4px solid var(--teinte);
+  border-radius: var(--rayon);
+  background: var(--surface);
+  box-shadow: var(--ombre);
+}
+
+.exemple-titre {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.exemple-etape p.sans-marge:last-child {
+  margin-bottom: 0;
+}
+
+.exemple-titre h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+}
+
+.exemple-numero {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--teinte);
+  color: var(--surface);
+  font-weight: 700;
+}
+
+.exemple-passage {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0 8px 22px;
+  color: var(--texte-doux);
+  font-size: 13px;
+  font-style: italic;
+}
+
+.exemple-passage .trait {
+  width: auto;
+  color: var(--texte-doux);
+}
+
+.exemple-passage .trait .icone {
+  transform: rotate(90deg);
+}
+
+.legende-liste {
+  color: var(--succes);
+  font-weight: 700;
+}
+
+/* Mini-feuille de calcul */
+/* Largeur prise du conteneur, jamais du tableau : il défile au lieu d'élargir la page. */
+.feuille {
+  container-type: inline-size;
+  border: 1px solid var(--bordure-forte);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.feuille-defilement {
   overflow-x: auto;
 }
 
-.schema {
-  display: block;
+.feuille table {
+  border-collapse: collapse;
   width: 100%;
-  min-width: 760px;
-  height: auto;
-  font-family: var(--police);
-}
-
-.schema text {
-  text-anchor: middle;
-  fill: var(--texte);
-}
-
-.schema .schema-titre {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.schema .schema-detail {
   font-size: 12.5px;
-  fill: var(--texte-doux);
+  font-variant-numeric: tabular-nums;
 }
 
-.schema .schema-acteur {
-  font-size: 15px;
+.feuille th,
+.feuille td {
+  padding: 5px 9px;
+  border: 1px solid var(--bordure);
+  white-space: nowrap;
+  text-align: left;
+}
+
+.feuille thead th,
+.feuille tbody th {
+  background: var(--surface-douce);
+  color: var(--texte-doux);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.feuille tbody th {
+  width: 30px;
+}
+
+.feuille .entetes td {
   font-weight: 700;
 }
 
-.schema-bande rect {
-  fill: var(--surface-douce);
+.feuille td.nombre {
+  text-align: right;
 }
 
-.schema .schema-bande text {
-  text-anchor: end;
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  fill: var(--texte-doux);
+.feuille .entetes td.nombre {
+  text-align: left;
 }
 
-.schema-boite rect {
-  stroke-width: 1.5;
+.feuille tbody tr:not(.entetes) td.a-liste::after {
+  content: "▾";
+  float: right;
+  margin-left: 10px;
+  color: var(--succes);
 }
 
-.schema-boite.dokos rect {
-  fill: var(--accent-doux);
-  stroke: var(--accent);
+.feuille tr.groupe-1 td {
+  background: var(--succes-doux);
 }
 
-.schema-boite.appli rect {
-  fill: var(--surface);
-  stroke: var(--accent-fort);
-  stroke-dasharray: 6 4;
+.feuille tr.groupe-2 td {
+  background: var(--accent-doux);
 }
 
-.schema-boite.excel rect {
-  fill: var(--surface);
-  stroke: var(--bordure-forte);
+.feuille-onglets {
+  display: flex;
+  padding: 0 8px;
+  border-top: 1px solid var(--bordure);
+  background: var(--surface-douce);
 }
 
-.schema-boite.cegid rect {
-  fill: var(--attention-doux);
-  stroke: var(--attention);
-}
-
-.schema-numero circle {
-  fill: var(--accent);
-}
-
-.schema .schema-numero text {
+.feuille-onglets .actif {
+  padding: 4px 12px;
+  border-bottom: 2px solid var(--succes);
+  background: var(--surface);
+  color: var(--succes);
   font-size: 12px;
-  font-weight: 700;
-  fill: var(--sur-accent);
-}
-
-.schema-fleche {
-  stroke: var(--texte-doux);
-  stroke-width: 2;
-}
-
-.schema-pointe {
-  fill: var(--texte-doux);
-}
-
-.schema .schema-absent text {
-  font-size: 12.5px;
-  font-style: italic;
-  fill: var(--texte-doux);
-}
-
-.schema-validation rect,
-.schema-legende-validation {
-  fill: var(--surface);
-  stroke: var(--accent);
-  stroke-width: 1.5;
-}
-
-.schema .schema-validation text {
-  font-size: 13px;
   font-weight: 600;
 }
 
-.schema .schema-legende text {
-  text-anchor: start;
-  font-size: 12.5px;
-  fill: var(--texte-doux);
+/* Détails pratiques */
+.tuto-details summary {
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.tuto-details h3 {
+  margin: 18px 0 8px;
+  font-size: 14px;
+}
+
+.tuto-details .tableau {
+  margin-bottom: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {

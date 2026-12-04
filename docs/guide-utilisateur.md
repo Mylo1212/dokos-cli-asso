@@ -248,7 +248,14 @@ lecture est affichée à côté.
 ## Tutoriel : de Dokos à Cegid Loop
 
 L'onglet **Tutoriel** (en bas du menu, `Ctrl+7`, ou lien en bas de l'Accueil)
-explique le circuit des données entre Dokos et Cegid Loop, avec un schéma :
+explique pourquoi tout passe par Excel : Dokos et Cegid Loop ne se parlent pas
+directement, le tableau fait le lien dans les deux sens. On y trouve un schéma
+avec Excel au centre, les atouts du tableau (saisie en nombre, listes
+déroulantes tirées de Dokos, contrôle de chaque ligne avant création,
+brouillons à valider, fichier prêt pour Cegid Loop, trace dans
+`Documents\Dokos`), un avant/après, puis **une facture suivie de bout en bout** :
+le modèle Factures rempli (3 lignes qui donnent 2 factures), la validation dans
+Dokos, et les lignes du grand livre qu'elles produisent. Le circuit :
 
 1. **Import** (du fichier Excel vers Dokos) : modèle téléchargé dans Import et
    rempli, analysé par l'appli, qui crée des **brouillons** dans Dokos.

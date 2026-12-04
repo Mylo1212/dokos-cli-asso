@@ -9,12 +9,13 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 ### Ajouté
 
 - **Onglet Tutoriel** (`Ctrl+7`, en bas du menu ; lien depuis l'Accueil ;
-  « Tutoriel » dans `Ctrl+K`) : le circuit des données entre Dokos et Cegid Loop
-  en un schéma (import Excel → brouillons → validation dans Dokos → écritures →
-  Export › Grand livre en VEN ou REC → import dans Cegid Loop), suivi des étapes
-  pas à pas avec un bouton vers l'onglet de chacune, de la correspondance des
-  journaux et des colonnes du fichier. Schéma en SVG aux couleurs du thème
-  (clair ou sombre). Lecture seule.
+  « Tutoriel » dans `Ctrl+K`) : pourquoi tout passe par Excel entre Dokos et
+  Cegid Loop. Schéma avec Excel au centre (import vers Dokos, export du grand
+  livre, import dans Cegid Loop), six atouts du tableau, un avant/après, et une
+  facture suivie de bout en bout dans deux mini-feuilles (modèle Factures rempli,
+  lignes du grand livre obtenues), avec un bouton vers l'onglet de chaque étape.
+  Détails pratiques repliables : journaux VEN et REC, règles à retenir, colonnes
+  du fichier. Aux couleurs du thème (clair ou sombre). Lecture seule.
 
 ## 0.3.0
 
