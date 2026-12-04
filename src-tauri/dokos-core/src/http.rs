@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use reqwest::Url;
-use reqwest::blocking::Client;
+use reqwest::blocking::{Client, RequestBuilder};
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValue};
 use reqwest::redirect::Policy;
 
@@ -18,11 +18,17 @@ const DELAI_TOTAL: Duration = Duration::from_secs(30);
 /// Délai des requêtes marquées longues (PDF, transformation de document).
 const DELAI_LONG: Duration = Duration::from_secs(120);
 /// Connexion inutilisée gardée ouverte, pour éviter une nouvelle négociation TLS.
-const DELAI_INACTIVITE: Duration = Duration::from_secs(300);
+/// Moins que le `keepalive_timeout` courant de nginx (65 à 75 s) : au-delà, le
+/// serveur a pu fermer la connexion et la requête suivante partirait dans le vide.
+const DELAI_INACTIVITE: Duration = Duration::from_secs(55);
 const DELAI_TCP_KEEPALIVE: Duration = Duration::from_secs(60);
 /// Lectures menées de front au plus dans un lot : assez pour diviser l'attente,
 /// assez peu pour ne pas occuper tous les processus d'un petit serveur Dokos.
 const LECTURES_DE_FRONT: usize = 4;
+/// Une coupure passagère (connexion fermée par le serveur, réseau qui flanche)
+/// est retentée une fois, seulement quand c'est sans risque de doublon.
+const ESSAIS: u32 = 2;
+const PAUSE_AVANT_NOUVEL_ESSAI: Duration = Duration::from_millis(400);
 
 /// Secret API. N'apparaît jamais dans `Debug`.
 #[derive(Clone)]
@@ -109,13 +115,8 @@ impl HttpTransport {
         Ok(Self { base, autorisation, client })
     }
 
-    pub fn url(&self) -> &str {
-        &self.base
-    }
-}
-
-impl Transport for HttpTransport {
-    fn envoyer(&self, requete: &Requete) -> Result<Reponse, DokosError> {
+    /// Requête prête à partir ; reconstruite à chaque essai.
+    fn preparer(&self, requete: &Requete) -> RequestBuilder {
         let url = format!("{}{}", self.base, requete.chemin);
         let mut builder = match requete.methode {
             Methode::Get => self.client.get(url),
@@ -134,20 +135,44 @@ impl Transport for HttpTransport {
         if requete.delai_long {
             builder = builder.timeout(DELAI_LONG);
         }
+        builder
+    }
 
+    pub fn url(&self) -> &str {
+        &self.base
+    }
+}
+
+impl Transport for HttpTransport {
+    fn envoyer(&self, requete: &Requete) -> Result<Reponse, DokosError> {
         let depart = Instant::now();
-        let reponse = builder.send().map_err(|e| {
-            let message = e.without_url().to_string();
-            tracing::warn!(methode = ?requete.methode, chemin = %requete.chemin, "réseau : {message}");
-            DokosError::Reseau(message)
-        })?;
+        let mut essai = 1;
+        let reponse = loop {
+            match self.preparer(requete).send() {
+                Ok(reponse) => break reponse,
+                Err(e) => {
+                    // Rejouer une lecture ne crée rien ; une écriture n'est rejouée
+                    // que si la connexion n'a pas pu s'établir (rien n'est parti).
+                    // Un délai dépassé n'est pas retenté : l'attente doublerait.
+                    let rejouable =
+                        essai < ESSAIS && !e.is_timeout() && (e.is_connect() || requete.methode == Methode::Get);
+                    let message = message_reseau(e);
+                    tracing::warn!(methode = ?requete.methode, chemin = %requete.chemin, essai, "réseau : {message}");
+                    if !rejouable {
+                        return Err(DokosError::Reseau(message));
+                    }
+                    essai += 1;
+                    std::thread::sleep(PAUSE_AVANT_NOUVEL_ESSAI);
+                }
+            }
+        };
         let statut = reponse.status().as_u16();
         if reponse.status().is_redirection() {
             return Err(DokosError::Configuration(format!(
                 "Dokos répond par une redirection (HTTP {statut}) : vérifiez l'URL (https, nom de domaine exact)"
             )));
         }
-        let corps = reponse.bytes().map_err(|e| DokosError::Reseau(e.without_url().to_string()))?;
+        let corps = reponse.bytes().map_err(|e| DokosError::Reseau(message_reseau(e)))?;
         // Journal sans en-tête ni corps : ni jeton, ni donnée personnelle. La durée
         // et la taille disent où part le temps quand l'appli paraît lente.
         tracing::debug!(
@@ -236,6 +261,24 @@ pub fn valider_url_base(url: &str, autoriser_http: bool) -> Result<String, Dokos
         return erreur("l'URL Dokos doit être la racine du site, sans chemin (exemple : https://dokos.exemple.fr)");
     }
     Ok(analysee.as_str().trim_end_matches('/').to_owned())
+}
+
+/// Message d'une erreur réseau avec ses causes, sans l'URL (ni ses paramètres).
+/// `error sending request` seul ne dit pas si c'est le certificat, le nom de
+/// domaine, un pare-feu, un délai ou une connexion coupée par le serveur.
+fn message_reseau(e: reqwest::Error) -> String {
+    let e = e.without_url();
+    let mut message = e.to_string();
+    let mut cause = std::error::Error::source(&e);
+    while let Some(c) = cause {
+        let texte = c.to_string();
+        if !message.contains(&texte) {
+            message.push_str(" : ");
+            message.push_str(&texte);
+        }
+        cause = c.source();
+    }
+    message
 }
 
 /// reqwest est compilé sans fournisseur cryptographique : on installe ring.

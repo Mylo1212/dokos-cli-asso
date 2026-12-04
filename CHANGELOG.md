@@ -4,6 +4,20 @@ Format : une section par version, les changements regroupés par nature. Les
 versions suivent `MAJEUR.MINEUR.CORRECTIF` ; un tag `vX.Y.Z` déclenche la
 construction des installateurs (voir `.github/workflows/release.yml`).
 
+## Non publié
+
+### Corrigé
+
+- **« Dokos injoignable : error sending request »** : le message donne
+  maintenant la vraie cause (certificat refusé, nom de domaine introuvable,
+  connexion coupée par le serveur, délai dépassé…), au lieu de la seule
+  enveloppe de reqwest.
+- Une coupure passagère est retentée une fois : toujours pour une lecture, et
+  pour une écriture seulement si la connexion n'a pas pu s'établir (aucun
+  risque de doublon). Une connexion inutilisée n'est plus gardée que 55 s
+  (au lieu de 5 min), sous le délai après lequel nginx la ferme : la première
+  requête après un long passage dans le tableur ne part plus dans le vide.
+
 ## 0.3.0
 
 ### Ajouté
