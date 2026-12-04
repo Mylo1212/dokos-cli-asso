@@ -23,12 +23,13 @@ Open WebUI : commencez par une instance de test.
 | **Import** | Un modèle Excel généré depuis votre Dokos, analysé ligne par ligne, création tout ou rien : **Factures** (plusieurs articles par facture, regroupés automatiquement), **Paiements** (écritures de paiement en brouillon, un paiement pouvant régler plusieurs factures d'un client avec le montant de chacune), **Articles**, **Clients**. |
 | **Export** | Clients, articles, devis, commandes, factures ou employés dans un fichier Excel, avec filtres (client, groupe, territoire, période, statut, nom) en listes déroulantes. **Grand livre** d'un journal comptable et d'une période, directement au format d'import (colonnes DATE à REFINTERNE), avec le journal du fichier au choix : **VEN** ou **REC**. Lecture seule. |
 | **Suivi** | Mes brouillons (et « Commander » / « Facturer »), factures en retard. Lecture seule, sauf la transformation qui crée un brouillon. |
+| **Tutoriel** | Le circuit des données entre Dokos et Cegid Loop : un schéma (import Excel → brouillons → validation dans Dokos → grand livre VEN ou REC → import dans Cegid Loop), puis les étapes pas à pas avec un bouton vers chaque onglet. |
 | **Accueil**, **Réglages**, **Assistant** | Tableau de bord ; adresse de Dokos et clés API ; chatbot Open WebUI qui qualifie la demande et pré-remplit Ventes ou Export. |
 
 Guide complet : `docs/guide-utilisateur.md`. Droits des utilisateurs API :
 `docs/utilisateurs-api.md`.
 
-`Ctrl+K` cherche une action, un client ou un article ; `Ctrl+1` à `Ctrl+6`
+`Ctrl+K` cherche une action, un client ou un article ; `Ctrl+1` à `Ctrl+7`
 changent d'onglet, `Ctrl+Entrée` vérifie, `Ctrl+J` montre l'assistant.
 
 ## Arborescence

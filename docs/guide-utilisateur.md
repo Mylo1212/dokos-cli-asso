@@ -23,8 +23,8 @@ n'est pas sûr : client ou article ambigu, doublon, ligne d'import à corriger.
 
 - **Menu de gauche** : les onglets, rangés par usage. **Accueil** ; *Créer* :
   **Ventes** ; *En nombre* : **Import**, **Export** ;
-  *Suivre* : **Suivi** ; en bas, l'état de la connexion à Dokos, l'**Assistant**
-  et les **Réglages**. Le menu se réduit aux pictogrammes (bouton en haut du
+  *Suivre* : **Suivi** ; en bas, l'état de la connexion à Dokos, l'**Assistant**,
+  les **Réglages** et le **Tutoriel**. Le menu se réduit aux pictogrammes (bouton en haut du
   menu, ou d'office en fenêtre étroite). Un onglet grisé attend sa clé API dans
   Réglages ; le chiffre à côté de Suivi est le nombre de brouillons en attente.
 - **Accueil** : ce qui attend (brouillons à valider, factures en retard) — un
@@ -40,7 +40,7 @@ n'est pas sûr : client ou article ambigu, doublon, ligne d'import à corriger.
   « thème sombre »…) ou le nom d'un client ou d'un article. Entrée sur un
   client ouvre Ventes avec ce client ; sur un article, l'ajoute à la vente en
   cours ; « Demander à l'assistant » envoie le texte au chatbot.
-- **Raccourcis** : `Ctrl+1` à `Ctrl+6` changent d'onglet (ordre du menu),
+- **Raccourcis** : `Ctrl+1` à `Ctrl+7` changent d'onglet (ordre du menu),
   `Ctrl+Entrée` lance **Vérifier** (ou l'analyse, ou l'export) de l'onglet
   affiché — jamais une création —, `Ctrl+J` affiche ou masque l'assistant,
   `Ctrl+B` réduit le menu.
@@ -244,6 +244,33 @@ lecture est affichée à côté.
   validée) créent le document suivant en brouillon.
 - **Factures en retard** : échéance dépassée et solde non nul, par client. La
   relance se fait dans Dokos.
+
+## Tutoriel : de Dokos à Cegid Loop
+
+L'onglet **Tutoriel** (en bas du menu, `Ctrl+7`, ou lien en bas de l'Accueil)
+explique le circuit des données entre Dokos et Cegid Loop, avec un schéma :
+
+1. **Import** (du fichier Excel vers Dokos) : modèle téléchargé dans Import et
+   rempli, analysé par l'appli, qui crée des **brouillons** dans Dokos.
+2. **Validation dans Dokos**, par vous : c'est elle qui crée les écritures
+   comptables. Un brouillon n'est jamais dans le grand livre.
+3. **Export** (de Dokos vers Cegid Loop) : Export › Grand livre lit les
+   écritures d'un journal de Dokos sur une période et écrit le fichier Excel au
+   format d'import ; vous l'importez dans Cegid Loop.
+
+| Exporté de Dokos | Journal du fichier | Dans Cegid Loop |
+|---|---|---|
+| journal des ventes (factures validées) | `VEN` | journal des ventes |
+| journal de banque ou de caisse (paiements validés) | `REC` | journal des règlements |
+
+Points à retenir : un export par journal et par période ; une période n'est
+importée qu'une fois dans Cegid Loop (sinon, écritures en double) ; ordre
+d'import conseillé : clients et articles, puis factures, puis paiements une fois
+les factures validées ; le compte 411 arrive avec l'auxiliaire `ERP`, le tiers
+dans LIBELLE et la pièce dans REFINTERNE. L'appli ne se connecte pas à Cegid
+Loop : elle n'y lit et n'y écrit rien, le fichier du grand livre fait le lien.
+Le format d'import de Cegid Loop qui reprend ces colonnes se met en place une
+fois, avec votre comptable.
 
 ## Assistant IA
 

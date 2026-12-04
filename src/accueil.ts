@@ -96,6 +96,8 @@ export function creerAccueil(panneau: HTMLElement): void {
     signaler("dokos:nouvelle-vente", type);
   };
   const vers = (onglet: Onglet) => () => ouvrirOnglet(onglet);
+  const lienTutoriel = h("button", { type: "button", class: "lien-texte" }, "Tutoriel");
+  lienTutoriel.addEventListener("click", vers("tutoriel"));
 
   function majBrouillons() {
     const etat = donnees.brouillons.etat();
@@ -225,6 +227,13 @@ export function creerAccueil(panneau: HTMLElement): void {
       " ",
       h("kbd", {}, "K"),
       " : chercher un client, un article ou une action, depuis n'importe quelle section.",
+    ),
+    h(
+      "p",
+      { class: "note astuce" },
+      "Le circuit des données entre Dokos et Cegid Loop (import, validation, grand livre) est expliqué dans le ",
+      lienTutoriel,
+      ".",
     ),
   );
 
