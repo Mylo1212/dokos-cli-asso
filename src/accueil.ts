@@ -158,10 +158,11 @@ export function creerAccueil(panneau: HTMLElement): void {
           nombre: tous.filter((b) => b.genre === g).length,
         }));
         const devises = new Set(tous.map((b) => b.devise));
+        const devise = devises.size === 1 ? [...devises][0] : undefined;
         const total = tous.reduce((somme, b) => somme + b.total, 0);
         return {
           nombre: tous.length,
-          complement: tous.length > 0 && devises.size === 1 ? `pour ${montant(total, [...devises][0])}` : "",
+          complement: devise !== undefined ? `pour ${montant(total, devise)}` : "",
           visuel: tous.length > 0 ? [barreEmpilee(parGenre.map((g) => ({ nombre: g.nombre, classe: g.genre })))] : [],
           detail:
             tous.length === 0

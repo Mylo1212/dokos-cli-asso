@@ -82,8 +82,8 @@ export function creerApercu(): { racine: HTMLElement; maj: (etat: EtatApercu) =>
     client.textContent = etat.client ?? "Client à choisir";
     client.classList.toggle("a-remplir", etat.client === null);
     libelleDates.textContent = type.echeance ? `${type.date} · ${type.echeance}` : type.date;
-    const morceaux = [etat.date, type.echeance ? etat.echeance : ""].map((d) => (d ? dateLisible(d) : "—"));
-    dates.textContent = type.echeance ? morceaux.join(" · ") : morceaux[0];
+    const lisible = (d: string) => (d ? dateLisible(d) : "—");
+    dates.textContent = type.echeance ? `${lisible(etat.date)} · ${lisible(etat.echeance)}` : lisible(etat.date);
     reference.textContent = etat.reference ? `Référence : ${etat.reference}` : "";
     reference.hidden = !etat.reference;
 
