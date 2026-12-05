@@ -1,7 +1,7 @@
 //! Assistance par IA : conversion des propositions pour l'interface.
 //! Rien n'est écrit dans Dokos ici.
 
-use assistant_core::conversation::{Message, Onglet, discuter};
+use assistant_core::conversation::{Formulaire, Message, Onglet, discuter};
 use assistant_core::ventes::proposer_vente;
 use assistant_core::{Choix, ErreurIa, OpenWebUi};
 use dokos_core::date::Date;
@@ -100,6 +100,8 @@ pub fn chat<I: Transport>(
         onglet: r.onglet.map(|o| o.nom().to_owned()),
         libelle_onglet: r.onglet.map(|o| o.libelle().to_owned()),
         pre_remplir: r.pre_remplir,
+        formulaire: r.formulaire.map(vue_formulaire),
+        action: r.action.map(|a| a.nom().to_owned()),
         fiches: r
             .fiches
             .into_iter()
@@ -115,6 +117,30 @@ pub fn chat<I: Transport>(
         donnees: r.donnees,
         avertissements: r.avertissements,
     })
+}
+
+fn vue_formulaire(f: Formulaire) -> FormulaireVue {
+    match f {
+        Formulaire::Import { cas } => {
+            FormulaireVue { genre: "import".into(), cas: Some(cas), ..FormulaireVue::default() }
+        }
+        Formulaire::GrandLivre { journal, du, au, journal_fichier } => FormulaireVue {
+            genre: "grandLivre".into(),
+            journal,
+            du: du.map(|d| d.to_string()),
+            au: au.map(|d| d.to_string()),
+            journal_fichier: journal_fichier.map(|j| j.code().to_owned()),
+            ..FormulaireVue::default()
+        },
+        Formulaire::Article { code, libelle, groupe, unite } => FormulaireVue {
+            genre: "article".into(),
+            code: Some(code),
+            libelle: Some(libelle),
+            groupe,
+            unite,
+            ..FormulaireVue::default()
+        },
+    }
 }
 
 #[cfg(test)]

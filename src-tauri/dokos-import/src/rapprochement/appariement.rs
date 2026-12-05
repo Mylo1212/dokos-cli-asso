@@ -1,0 +1,1021 @@
+//! Rapprochement des lignes du relevé avec les factures, sans IA.
+//!
+//! Avec le suivi de scolarité et un mois choisi, les règles de [`scolarite`]
+//! passent d'abord. Ensuite (ou seul, sans suivi), un moteur par nom et
+//! montant, chaque virement et chaque facture ne servant qu'une fois :
+//! 1. nom retrouvé et montant égal au reste dû, en préférant le virement du
+//!    mois de la facture, puis le plus proche ;
+//! 2. un virement pour deux ou trois factures dont la somme est exacte ;
+//! 3. nom retrouvé, montant différent : affecté au plus le reste dû ;
+//! 4. montant exact sans nom, seul candidat du mois des deux côtés.
+//!
+//! Sans suivi, un rapprochement n'est **sûr** que si le nom est dans le
+//! libellé, le montant exact et le virement du mois de la facture. Avec le
+//! suivi, ce que le moteur par nom et montant propose est toujours **à
+//! vérifier**. Chaque doute est écrit en clair.
+
+use std::cmp::Reverse;
+
+use super::factures::FactureARapprocher;
+use super::noms::{mots, mots_retrouves};
+use super::releve::{Mouvement, Sens};
+use super::scolarite::{self, ResultatSuivi};
+use super::suivi::{Suivi, libelle_mois};
+use super::{date_courte, de, de_mois, euros, mois_de, mois_des_factures, nom_du_mois};
+
+const TOLERANCE: f64 = 0.005;
+/// Candidats examinés pour les combinaisons d'un virement.
+const CANDIDATS_COMBINAISON_MAX: usize = 12;
+/// Écart maximal, en jours, entre un virement hors du mois et la facture (étape 3).
+const ECART_JOURS_MAX: i64 = 45;
+/// Virements candidats montrés à l'assistant IA pour une facture sans famille.
+const CANDIDATS_IA_MAX: usize = 15;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Statut {
+    Sur,
+    AVerifier,
+    NonRapproche,
+    /// D'après le suivi, le virement règle un autre mois que celui choisi.
+    AutreMois,
+    /// Ligne de l'autre sens (sortie d'argent) : pas un encaissement.
+    Ignore,
+}
+
+impl Statut {
+    pub fn libelle(self) -> &'static str {
+        match self {
+            Self::Sur => "rapproché",
+            Self::AVerifier => "à vérifier",
+            Self::NonRapproche => "non rapproché",
+            Self::AutreMois => "autre mois",
+            Self::Ignore => "ignoré",
+        }
+    }
+}
+
+/// Où en est une facture après le rapprochement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StatutFacture {
+    Reglee,
+    AVerifier,
+    Partielle,
+    SansPaiement,
+}
+
+impl StatutFacture {
+    pub fn libelle(self) -> &'static str {
+        match self {
+            Self::Reglee => "réglée",
+            Self::AVerifier => "à vérifier",
+            Self::Partielle => "réglée en partie",
+            Self::SansPaiement => "sans paiement",
+        }
+    }
+}
+
+/// Part d'un virement affectée à une facture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Affectation {
+    /// Indice dans [`Rapprochement::factures`].
+    pub facture: usize,
+    pub montant: f64,
+}
+
+/// Résultat pour une ligne du relevé.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LigneRapprochee {
+    pub statut: Statut,
+    pub affectations: Vec<Affectation>,
+    /// Ce que le suivi dit de ce virement (mois et parents), s'il en parle.
+    pub suivi: Option<String>,
+    /// Pourquoi la ligne est à vérifier ou non rapprochée.
+    pub raisons: Vec<String>,
+}
+
+impl LigneRapprochee {
+    fn libre() -> Self {
+        Self { statut: Statut::NonRapproche, affectations: Vec::new(), suivi: None, raisons: Vec::new() }
+    }
+
+    pub fn montant_affecte(&self) -> f64 {
+        self.affectations.iter().map(|a| a.montant).sum()
+    }
+
+    /// Suivi puis raisons, en une phrase.
+    pub fn explication(&self) -> String {
+        self.suivi.iter().chain(&self.raisons).cloned().collect::<Vec<_>>().join(" ; ")
+    }
+}
+
+/// Second avis de l'assistant IA sur une facture à vérifier. Il est montré à
+/// côté de la proposition ; il ne la remplace jamais.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AvisIa {
+    /// Pièce du virement retenu par l'IA (aucune : pas de virement qui convienne).
+    pub piece: Option<String>,
+    pub montant: Option<f64>,
+    pub explication: String,
+    /// L'IA retient la même pièce que la proposition.
+    pub accord: bool,
+}
+
+/// Compteurs pour l'affichage.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Bilan {
+    pub surs: usize,
+    pub a_verifier: usize,
+    pub non_rapproches: usize,
+    pub autre_mois: usize,
+    pub ignores: usize,
+    pub factures_reglees: usize,
+    pub factures_a_verifier: usize,
+    pub factures_partielles: usize,
+    pub factures_sans_paiement: usize,
+    pub montant_affecte: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rapprochement {
+    pub mouvements: Vec<Mouvement>,
+    pub factures: Vec<FactureARapprocher>,
+    /// Une par mouvement, dans le même ordre.
+    pub lignes: Vec<LigneRapprochee>,
+    /// Sens retenu pour les encaissements.
+    pub sens_encaissements: Sens,
+    /// Mois réglé (1 à 12) : choisi, ou celui de la plupart des factures.
+    pub mois: Option<u8>,
+    /// Suivi utilisé, s'il y en a un.
+    pub suivi: Option<Suivi>,
+    /// Famille du suivi reconnue pour chaque mouvement (vide sans suivi).
+    pub familles_mouvements: Vec<Option<usize>>,
+    /// Famille et parent du suivi pour chaque facture (vide sans suivi).
+    pub familles_factures: Vec<Option<(usize, usize)>>,
+    /// Par facture : ce qui empêche d'être sûr, d'après le suivi.
+    pub notes_factures: Vec<Vec<String>>,
+    /// Par facture : second avis de l'assistant IA, s'il a été demandé.
+    pub avis: Vec<Option<AvisIa>>,
+    pub avertissements: Vec<String>,
+}
+
+struct Contexte<'a> {
+    mouvements: &'a [Mouvement],
+    factures: &'a [FactureARapprocher],
+    mots_mouvements: Vec<Vec<String>>,
+    mots_factures: Vec<Vec<String>>,
+}
+
+impl Contexte<'_> {
+    /// Mots du nom du client retrouvés dans le libellé.
+    fn nom(&self, m: usize, f: usize) -> usize {
+        mots_retrouves(&self.mots_factures[f], &self.mots_mouvements[m])
+    }
+
+    fn meme_mois(&self, m: usize, f: usize) -> bool {
+        self.factures[f].date.is_some_and(|d| mois_de(d) == mois_de(self.mouvements[m].date))
+    }
+
+    fn ecart(&self, m: usize, f: usize) -> i64 {
+        self.factures[f].date.map_or(0, |d| d.jours_jusqua(self.mouvements[m].date).abs())
+    }
+
+    fn egaux(&self, m: usize, f: usize) -> bool {
+        (self.mouvements[m].montant - self.factures[f].reste_du).abs() < TOLERANCE
+    }
+
+    /// Raisons communes : nom absent, virement d'un autre mois.
+    fn raisons(&self, m: usize, f: usize) -> Vec<String> {
+        let facture = &self.factures[f];
+        let mut raisons = Vec::new();
+        if self.nom(m, f) == 0 {
+            raisons.push(format!("{} : nom « {} » absent du libellé", facture.id, facture.nom_client));
+        }
+        if !self.meme_mois(m, f)
+            && let Some(date) = facture.date
+        {
+            raisons.push(format!(
+                "{} : virement du {} pour une facture {}",
+                facture.id,
+                date_courte(self.mouvements[m].date),
+                de_mois(date)
+            ));
+        }
+        raisons
+    }
+}
+
+impl Rapprochement {
+    /// Rapproche les lignes du relevé et les factures. Avec `suivi`, le mois
+    /// réglé est `mois`, ou à défaut celui de la plupart des factures.
+    pub fn calculer(
+        mouvements: Vec<Mouvement>,
+        factures: Vec<FactureARapprocher>,
+        suivi: Option<Suivi>,
+        mois: Option<u8>,
+    ) -> Self {
+        let mois = mois.filter(|m| (1..=12).contains(m)).or_else(|| mois_des_factures(&factures));
+        let contexte = Contexte {
+            mouvements: &mouvements,
+            factures: &factures,
+            mots_mouvements: mouvements.iter().map(|m| mots(&m.libelle)).collect(),
+            mots_factures: factures.iter().map(|f| mots(&f.nom_client)).collect(),
+        };
+        let mut etat = Etat::new(&contexte);
+        etat.choisir_sens();
+        let mut resultat_suivi = None;
+        match (&suivi, mois) {
+            (Some(s), Some(mois)) if !s.familles.is_empty() => {
+                let r = scolarite::rapprocher(&mouvements, &etat.actives, &factures, &s.familles, mois);
+                etat.suivre(&r, s, mois);
+                etat.hors_suivi = true;
+                resultat_suivi = Some(r);
+            }
+            (Some(_), None) => etat
+                .avertissements
+                .push("suivi non utilisé : mois des factures inconnu, choisissez le mois à rapprocher".to_owned()),
+            (Some(_), Some(_)) => etat.avertissements.push("suivi non utilisé : aucune famille reconnue".to_owned()),
+            (None, _) => {}
+        }
+        etat.exacts();
+        etat.combinaisons();
+        etat.montants_differents();
+        etat.montants_seuls();
+        etat.ambiguites();
+        let Etat { lignes, sens, avertissements, .. } = etat;
+        let n = factures.len();
+        let (suivi, familles_mouvements, familles_factures, notes_factures) = match resultat_suivi {
+            Some(r) => (suivi, r.familles_mouvements, r.familles_factures, r.raisons),
+            None => (None, Vec::new(), Vec::new(), vec![Vec::new(); n]),
+        };
+        Self {
+            mouvements,
+            factures,
+            lignes,
+            sens_encaissements: sens,
+            mois,
+            suivi,
+            familles_mouvements,
+            familles_factures,
+            notes_factures,
+            avis: vec![None; n],
+            avertissements,
+        }
+    }
+
+    /// Lignes du relevé qui règlent la facture `f`.
+    pub fn lignes_de(&self, f: usize) -> Vec<usize> {
+        (0..self.lignes.len()).filter(|&m| self.lignes[m].affectations.iter().any(|a| a.facture == f)).collect()
+    }
+
+    /// Montant affecté à la facture `f` par la ligne `m`.
+    pub fn part(&self, m: usize, f: usize) -> f64 {
+        self.lignes[m].affectations.iter().filter(|a| a.facture == f).map(|a| a.montant).sum()
+    }
+
+    pub fn statut_facture(&self, f: usize) -> StatutFacture {
+        let lignes = self.lignes_de(f);
+        let affecte: f64 = lignes.iter().map(|&m| self.part(m, f)).sum();
+        if !self.notes_factures.get(f).is_none_or(Vec::is_empty)
+            || lignes.iter().any(|&m| self.lignes[m].statut == Statut::AVerifier)
+        {
+            StatutFacture::AVerifier
+        } else if affecte >= self.factures[f].reste_du - TOLERANCE {
+            StatutFacture::Reglee
+        } else if affecte > TOLERANCE {
+            StatutFacture::Partielle
+        } else {
+            StatutFacture::SansPaiement
+        }
+    }
+
+    /// Factures à vérifier, dans l'ordre.
+    pub fn factures_a_verifier(&self) -> Vec<usize> {
+        (0..self.factures.len()).filter(|&f| self.statut_facture(f) == StatutFacture::AVerifier).collect()
+    }
+
+    /// Ce qui rend la facture `f` douteuse : notes du suivi, puis raisons des
+    /// lignes qui la règlent (celles d'une autre facture exceptées).
+    pub fn problemes(&self, f: usize) -> Vec<String> {
+        let id = &self.factures[f].id;
+        let mut problemes: Vec<String> = self.notes_factures.get(f).cloned().unwrap_or_default();
+        for m in self.lignes_de(f) {
+            for raison in &self.lignes[m].raisons {
+                let propre = raison.strip_prefix(&format!("{id} : ")).map(str::to_owned);
+                let commune = !self.factures.iter().any(|g| raison.starts_with(&format!("{} : ", g.id)));
+                if let Some(texte) = propre.or_else(|| commune.then(|| raison.clone()))
+                    && !problemes.iter().any(|p| texte.contains(p.as_str()))
+                {
+                    problemes.push(texte);
+                }
+            }
+        }
+        problemes
+    }
+
+    /// Pièce du (premier) virement proposé pour la facture `f`.
+    pub fn piece_proposee(&self, f: usize) -> Option<&str> {
+        self.lignes_de(f).first().map(|&m| self.mouvements[m].piece.as_str())
+    }
+
+    /// Enregistre le second avis de l'IA ; `accord` est calculé ici.
+    pub fn noter_avis(&mut self, f: usize, piece: Option<&str>, montant: Option<f64>, explication: &str) {
+        // « BQ3 507 », « pièce 507 » : seul le numéro compte.
+        let piece = piece.and_then(|p| {
+            let fin: String = p.trim().chars().rev().take_while(char::is_ascii_digit).collect();
+            (!fin.is_empty()).then(|| fin.chars().rev().collect::<String>())
+        });
+        let accord = piece.as_deref() == self.piece_proposee(f);
+        if let Some(avis) = self.avis.get_mut(f) {
+            *avis = Some(AvisIa {
+                piece,
+                montant: montant.filter(|m| m.is_finite()),
+                explication: explication.trim().chars().take(500).collect(),
+                accord,
+            });
+        }
+    }
+
+    /// Dossier d'une facture à vérifier, en texte, pour le second avis de l'IA.
+    pub fn dossier(&self, f: usize) -> String {
+        let facture = &self.factures[f];
+        let mois = self.mois.map(|m| format!(" {}", de(nom_du_mois(m)))).unwrap_or_default();
+        let mut texte = format!(
+            "Facture{mois} : {} — {} — reste dû {}{}\n",
+            facture.id,
+            facture.nom_client,
+            euros(facture.reste_du),
+            facture.date.map(|d| format!(" — datée du {}", date_courte(d))).unwrap_or_default()
+        );
+        let famille = self.familles_factures.get(f).copied().flatten();
+        if let Some((fi, _)) = famille {
+            let autres: Vec<String> = (0..self.factures.len())
+                .filter(|&g| g != f && self.familles_factures.get(g).copied().flatten().is_some_and(|(h, _)| h == fi))
+                .map(|g| {
+                    let autre = &self.factures[g];
+                    format!("{} {} {}", autre.id, autre.nom_client, euros(autre.reste_du))
+                })
+                .collect();
+            if !autres.is_empty() {
+                texte.push_str(&format!("Autre(s) facture(s) de la même famille : {}\n", autres.join(", ")));
+            }
+        }
+        let problemes = self.problemes(f);
+        if !problemes.is_empty() {
+            texte.push_str(&format!("Problème(s) détecté(s) : {}.\n", problemes.join(" ; ")));
+        }
+        let propositions: Vec<String> = self
+            .lignes_de(f)
+            .iter()
+            .map(|&m| {
+                let v = &self.mouvements[m];
+                format!("pièce {} du {} pour {}", v.piece, date_courte(v.date), euros(self.part(m, f)))
+            })
+            .collect();
+        texte.push_str(&format!(
+            "Proposition du logiciel : {}.\n",
+            if propositions.is_empty() { "aucune".to_owned() } else { propositions.join(", ") }
+        ));
+        let (titre, mut candidats): (&str, Vec<usize>) = match (famille, &self.suivi) {
+            (Some((fi, _)), Some(suivi)) => {
+                let fam = &suivi.familles[fi];
+                texte.push_str(&format!(
+                    "\nSuivi de scolarité de la famille (enfant : {}), saisi à la main (peut contenir des erreurs ou un décalage de mois) :\n{}\n",
+                    fam.enfants,
+                    fam.resume()
+                ));
+                let de_la_famille = (0..self.mouvements.len())
+                    .filter(|&m| self.familles_mouvements.get(m) == Some(&Some(fi)))
+                    .collect();
+                ("Virements reçus de cette famille", de_la_famille)
+            }
+            _ => {
+                let nom = mots(&facture.nom_client);
+                let candidats = (0..self.mouvements.len())
+                    .filter(|&m| self.lignes[m].statut != Statut::Ignore)
+                    .filter(|&m| {
+                        mots_retrouves(&nom, &mots(&self.mouvements[m].libelle)) > 0
+                            || (self.mouvements[m].montant - facture.reste_du).abs() < TOLERANCE
+                    })
+                    .take(CANDIDATS_IA_MAX)
+                    .collect();
+                ("Virements candidats (nom ou montant)", candidats)
+            }
+        };
+        candidats.sort_by_key(|&m| (self.mouvements[m].date, m));
+        texte.push_str(&format!("\n{titre} :\n"));
+        if candidats.is_empty() {
+            texte.push_str("- aucun\n");
+        }
+        for m in candidats {
+            let v = &self.mouvements[m];
+            let ligne = &self.lignes[m];
+            let usage: Vec<String> = ligne
+                .affectations
+                .iter()
+                .map(|a| format!("{} ({})", self.factures[a.facture].id, euros(a.montant)))
+                .collect();
+            texte.push_str(&format!(
+                "- pièce {} | {} | {} | {} | {}{}\n",
+                v.piece,
+                date_courte(v.date),
+                v.libelle,
+                euros(v.montant),
+                ligne.statut.libelle(),
+                if usage.is_empty() { String::new() } else { format!(" : {}", usage.join(", ")) }
+            ));
+        }
+        texte
+    }
+
+    pub fn bilan(&self) -> Bilan {
+        let mut bilan = Bilan::default();
+        for ligne in &self.lignes {
+            match ligne.statut {
+                Statut::Sur => bilan.surs += 1,
+                Statut::AVerifier => bilan.a_verifier += 1,
+                Statut::NonRapproche => bilan.non_rapproches += 1,
+                Statut::AutreMois => bilan.autre_mois += 1,
+                Statut::Ignore => bilan.ignores += 1,
+            }
+            bilan.montant_affecte += ligne.montant_affecte();
+        }
+        bilan.montant_affecte = arrondi(bilan.montant_affecte);
+        for f in 0..self.factures.len() {
+            match self.statut_facture(f) {
+                StatutFacture::Reglee => bilan.factures_reglees += 1,
+                StatutFacture::AVerifier => bilan.factures_a_verifier += 1,
+                StatutFacture::Partielle => bilan.factures_partielles += 1,
+                StatutFacture::SansPaiement => bilan.factures_sans_paiement += 1,
+            }
+        }
+        bilan
+    }
+}
+
+fn arrondi(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
+struct Etat<'a> {
+    c: &'a Contexte<'a>,
+    lignes: Vec<LigneRapprochee>,
+    /// Lignes prises en compte (encaissements).
+    actives: Vec<bool>,
+    /// Lignes que le suivi attribue à un autre usage : hors du moteur par nom et montant.
+    reservees: Vec<bool>,
+    /// Reste à affecter par facture.
+    reste: Vec<f64>,
+    /// Facture déjà touchée par un rapprochement.
+    touchee: Vec<bool>,
+    /// Rapprochements exacts (étape 1), pour signaler les doublons possibles.
+    exacts: Vec<(usize, usize)>,
+    /// Le suivi est passé : ce que propose le moteur par nom et montant est à vérifier.
+    hors_suivi: bool,
+    sens: Sens,
+    avertissements: Vec<String>,
+}
+
+impl<'a> Etat<'a> {
+    fn new(c: &'a Contexte<'a>) -> Self {
+        Self {
+            c,
+            lignes: vec![LigneRapprochee::libre(); c.mouvements.len()],
+            actives: vec![true; c.mouvements.len()],
+            reservees: vec![false; c.mouvements.len()],
+            reste: c.factures.iter().map(|f| f.reste_du).collect(),
+            touchee: vec![false; c.factures.len()],
+            exacts: Vec::new(),
+            hors_suivi: false,
+            sens: Sens::Inconnu,
+            avertissements: Vec::new(),
+        }
+    }
+
+    fn libre(&self, m: usize) -> bool {
+        self.actives[m] && !self.reservees[m] && self.lignes[m].affectations.is_empty()
+    }
+
+    fn affecter(&mut self, m: usize, f: usize, montant: f64) {
+        let montant = arrondi(montant);
+        self.lignes[m].affectations.push(Affectation { facture: f, montant });
+        self.reste[f] -= montant;
+        self.touchee[f] = true;
+    }
+
+    fn marquer(&mut self, m: usize, sur: bool, mut raisons: Vec<String>) {
+        if self.hors_suivi {
+            raisons.push("proposé d'après le nom et le montant : le suivi ne l'explique pas".to_owned());
+        }
+        let ligne = &mut self.lignes[m];
+        ligne.statut = if sur && raisons.is_empty() { Statut::Sur } else { Statut::AVerifier };
+        ligne.raisons.extend(raisons);
+    }
+
+    /// Encaissements : le sens dont les libellés citent le plus de clients.
+    /// Les lignes de l'autre sens, et celles sans montant, sont ignorées.
+    fn choisir_sens(&mut self) {
+        let c = self.c;
+        let compte = |sens: Sens| {
+            (0..c.mouvements.len())
+                .filter(|&m| c.mouvements[m].sens == sens)
+                .filter(|&m| (0..c.factures.len()).any(|f| c.nom(m, f) > 0))
+                .count()
+        };
+        let lignes = |sens: Sens| c.mouvements.iter().filter(|m| m.sens == sens).count();
+        let (credit, debit) = (compte(Sens::Credit), compte(Sens::Debit));
+        self.sens = match (credit, debit) {
+            (0, 0) if lignes(Sens::Credit) == 0 && lignes(Sens::Debit) == 0 => Sens::Inconnu,
+            (0, 0) => {
+                if lignes(Sens::Credit) >= lignes(Sens::Debit) {
+                    Sens::Credit
+                } else {
+                    Sens::Debit
+                }
+            }
+            (credit, debit) if credit >= debit => Sens::Credit,
+            _ => Sens::Debit,
+        };
+        let mut ignorees = 0;
+        for (m, mouvement) in c.mouvements.iter().enumerate() {
+            let oppose = mouvement.sens != Sens::Inconnu && self.sens != Sens::Inconnu && mouvement.sens != self.sens;
+            if oppose || mouvement.montant < TOLERANCE {
+                self.actives[m] = false;
+                self.lignes[m].statut = Statut::Ignore;
+            }
+            if oppose {
+                self.lignes[m].raisons.push(format!(
+                    "{} : sens opposé aux encaissements ({})",
+                    mouvement.sens.libelle(),
+                    self.sens.libelle()
+                ));
+                ignorees += 1;
+            }
+        }
+        if ignorees > 0 {
+            self.avertissements.push(format!(
+                "{ignorees} ligne(s) au {} ignorée(s) : les encaissements du relevé sont au {}",
+                if self.sens == Sens::Credit { "débit" } else { "crédit" },
+                self.sens.libelle()
+            ));
+        }
+    }
+
+    /// Règles du suivi : propositions, statut et explication de chaque ligne.
+    fn suivre(&mut self, r: &ResultatSuivi, suivi: &Suivi, mois: u8) {
+        let c = self.c;
+        for (f, proposition) in r.propositions.iter().enumerate() {
+            if let Some(p) = proposition {
+                self.affecter(p.mouvement, f, p.montant);
+            }
+        }
+        // Ce que le suivi dit de chaque virement : (famille, parent, mois).
+        let mut usages: Vec<Vec<(usize, usize, u8)>> = vec![Vec::new(); c.mouvements.len()];
+        for (fi, famille) in suivi.familles.iter().enumerate() {
+            for (i, lien) in r.liens[fi].iter().enumerate() {
+                if let Some(lien) = lien {
+                    let s = &famille.montants[i];
+                    usages[lien.mouvement].push((fi, s.parent, s.mois));
+                }
+            }
+        }
+        for m in 0..c.mouvements.len() {
+            if !self.actives[m] {
+                continue;
+            }
+            let usage = &usages[m];
+            if let Some(&(fi, _, _)) = usage.first() {
+                let famille = &suivi.familles[fi];
+                let parts: Vec<String> = usage
+                    .iter()
+                    .map(|&(_, p, mois)| {
+                        let parent = &famille.parents[p];
+                        format!("{} de {} {}", libelle_mois(mois), parent.prenom, parent.nom)
+                    })
+                    .collect();
+                self.lignes[m].suivi = Some(format!("suivi (enfant {}) : {}", famille.enfants, parts.join(", ")));
+            }
+            if !self.lignes[m].affectations.is_empty() {
+                let douteuses: Vec<usize> = self.lignes[m]
+                    .affectations
+                    .iter()
+                    .map(|a| a.facture)
+                    .filter(|&f| !r.raisons[f].is_empty())
+                    .collect();
+                self.lignes[m].statut = if douteuses.is_empty() { Statut::Sur } else { Statut::AVerifier };
+                for f in douteuses {
+                    let texte = format!("{} : {}", c.factures[f].id, r.raisons[f].join(" ; "));
+                    self.lignes[m].raisons.push(texte);
+                }
+            } else if !usage.is_empty() {
+                self.reservees[m] = true;
+                if usage.iter().all(|u| u.2 != mois) {
+                    self.lignes[m].statut = Statut::AutreMois;
+                } else {
+                    let texte = format!("aucune facture à régler {} pour ce parent", de(nom_du_mois(mois)));
+                    self.lignes[m].raisons.push(texte);
+                }
+            } else if let Some(fi) = r.familles_mouvements[m] {
+                let texte = format!("famille {} : virement absent du suivi", de(&suivi.familles[fi].enfants));
+                self.lignes[m].raisons.push(texte);
+            } else {
+                self.lignes[m].raisons.push("aucune famille du suivi reconnue dans le libellé".to_owned());
+            }
+        }
+    }
+
+    /// Étape 1 : nom et montant exacts.
+    fn exacts(&mut self) {
+        let c = self.c;
+        let mut candidats = Vec::new();
+        for m in (0..c.mouvements.len()).filter(|&m| self.libre(m)) {
+            for f in (0..c.factures.len()).filter(|&f| !self.touchee[f] && c.egaux(m, f)) {
+                let nom = c.nom(m, f);
+                if nom == 0 {
+                    continue;
+                }
+                candidats.push(((c.meme_mois(m, f), nom.min(2), Reverse(c.ecart(m, f)), Reverse(m), Reverse(f)), m, f));
+            }
+        }
+        candidats.sort_by(|a, b| b.0.cmp(&a.0));
+        for (_, m, f) in candidats {
+            if !self.libre(m) || self.touchee[f] {
+                continue;
+            }
+            self.affecter(m, f, c.factures[f].reste_du);
+            self.marquer(m, c.meme_mois(m, f), c.raisons(m, f));
+            self.exacts.push((m, f));
+        }
+    }
+
+    /// Étape 2 : un virement pour plusieurs factures (somme exacte).
+    fn combinaisons(&mut self) {
+        let c = self.c;
+        for m in 0..c.mouvements.len() {
+            if !self.libre(m) {
+                continue;
+            }
+            let montant = c.mouvements[m].montant;
+            let mut candidats: Vec<(usize, usize)> = (0..c.factures.len())
+                .filter(|&f| !self.touchee[f] && c.factures[f].reste_du < montant - TOLERANCE)
+                .map(|f| (f, c.nom(m, f)))
+                .filter(|&(_, nom)| nom > 0)
+                .collect();
+            if candidats.len() < 2 {
+                continue;
+            }
+            candidats.sort_by_key(|&(f, nom)| (Reverse(nom), Reverse(c.meme_mois(m, f)), c.ecart(m, f)));
+            candidats.truncate(CANDIDATS_COMBINAISON_MAX);
+            let Some(choix) = meilleure_combinaison(
+                &candidats,
+                |f| c.factures[f].reste_du,
+                montant,
+                |f| usize::from(c.meme_mois(m, f)),
+            ) else {
+                continue;
+            };
+            let mut raisons = Vec::new();
+            let mut sur = true;
+            for &(f, _) in &choix {
+                self.affecter(m, f, c.factures[f].reste_du);
+                sur &= c.meme_mois(m, f);
+                raisons.extend(c.raisons(m, f));
+            }
+            self.lignes[m].raisons.push(format!("un virement pour {} factures, somme exacte", choix.len()));
+            self.marquer(m, sur, raisons);
+        }
+    }
+
+    /// Étape 3 : nom retrouvé, montant différent. Un virement plus grand
+    /// que la facture peut en régler d'autres du même nom.
+    fn montants_differents(&mut self) {
+        let c = self.c;
+        let libres_avant: Vec<bool> = (0..c.mouvements.len()).map(|m| self.libre(m)).collect();
+        let mut candidats = Vec::new();
+        for m in (0..c.mouvements.len()).filter(|&m| libres_avant[m]) {
+            for f in (0..c.factures.len()).filter(|&f| !self.touchee[f]) {
+                if !c.meme_mois(m, f) && c.ecart(m, f) > ECART_JOURS_MAX {
+                    continue;
+                }
+                let nom = c.nom(m, f);
+                if nom == 0 {
+                    continue;
+                }
+                candidats.push(((c.meme_mois(m, f), nom.min(2), Reverse(c.ecart(m, f)), Reverse(m)), m, f));
+            }
+        }
+        candidats.sort_by(|a, b| b.0.cmp(&a.0));
+        for (_, m, f) in candidats {
+            let dispo = c.mouvements[m].montant - self.lignes[m].montant_affecte();
+            if self.touchee[f] || dispo < TOLERANCE {
+                continue;
+            }
+            let montant = dispo.min(self.reste[f]);
+            self.affecter(m, f, montant);
+            let mut raisons = c.raisons(m, f);
+            if montant < c.factures[f].reste_du - TOLERANCE {
+                raisons.push(format!(
+                    "{} : paiement partiel, {} sur un reste dû de {}",
+                    c.factures[f].id,
+                    euros(montant),
+                    euros(c.factures[f].reste_du)
+                ));
+            }
+            self.marquer(m, false, raisons);
+        }
+        // Excédent des virements de cette étape, signalé une fois toutes les factures servies.
+        for m in (0..c.mouvements.len()).filter(|&m| libres_avant[m]) {
+            let ligne = &self.lignes[m];
+            if ligne.affectations.is_empty() {
+                continue;
+            }
+            let affecte = ligne.montant_affecte();
+            let excedent = c.mouvements[m].montant - affecte;
+            if excedent > TOLERANCE {
+                let texte = format!(
+                    "virement de {} pour {} affecté(s) : {} non affecté(s)",
+                    euros(c.mouvements[m].montant),
+                    euros(affecte),
+                    euros(excedent)
+                );
+                self.lignes[m].raisons.push(texte);
+            }
+        }
+    }
+
+    /// Étape 4 : montant exact sans nom, seul candidat du mois des deux côtés.
+    fn montants_seuls(&mut self) {
+        let c = self.c;
+        let libres: Vec<usize> = (0..c.mouvements.len()).filter(|&m| self.libre(m)).collect();
+        let restantes: Vec<usize> = (0..c.factures.len()).filter(|&f| !self.touchee[f]).collect();
+        let mut paires = Vec::new();
+        for &f in &restantes {
+            let pour_f: Vec<usize> = libres.iter().copied().filter(|&m| c.egaux(m, f) && c.meme_mois(m, f)).collect();
+            if let [m] = pour_f.as_slice() {
+                let pour_m = restantes.iter().filter(|&&g| c.egaux(*m, g) && c.meme_mois(*m, g)).count();
+                if pour_m == 1 {
+                    paires.push((*m, f));
+                }
+            }
+        }
+        for (m, f) in paires {
+            self.affecter(m, f, c.factures[f].reste_du);
+            let raisons = vec![format!(
+                "{} : seul montant égal du mois, mais nom « {} » absent du libellé",
+                c.factures[f].id, c.factures[f].nom_client
+            )];
+            self.marquer(m, false, raisons);
+        }
+    }
+
+    /// Un rapprochement exact reste à vérifier si un autre virement libre
+    /// (même mois, même nom, même montant) pouvait servir.
+    fn ambiguites(&mut self) {
+        let c = self.c;
+        let libres: Vec<usize> = (0..c.mouvements.len()).filter(|&m| self.libre(m)).collect();
+        for &(m, f) in &self.exacts.clone() {
+            let autres: Vec<&Mouvement> = libres
+                .iter()
+                .copied()
+                .filter(|&n| c.egaux(n, f) && c.meme_mois(n, f) == c.meme_mois(m, f) && c.nom(n, f) > 0)
+                .map(|n| &c.mouvements[n])
+                .collect();
+            if autres.is_empty() {
+                continue;
+            }
+            let liste = autres
+                .iter()
+                .take(3)
+                .map(|o| format!("pièce {} du {}", o.piece, date_courte(o.date)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let ligne = &mut self.lignes[m];
+            ligne.statut = Statut::AVerifier;
+            ligne.raisons.push(format!("{} : autre virement identique possible ({liste})", c.factures[f].id));
+        }
+    }
+}
+
+/// Meilleure combinaison de deux ou trois candidats dont la somme vaut
+/// `cible` : celle qui a le plus de factures du mois (`bonus`), puis le moins
+/// de factures.
+fn meilleure_combinaison<T: Copy>(
+    candidats: &[(usize, T)],
+    montant: impl Fn(usize) -> f64,
+    cible: f64,
+    bonus: impl Fn(usize) -> usize,
+) -> Option<Vec<(usize, T)>> {
+    let n = candidats.len();
+    let mut meilleure: Option<(usize, Vec<usize>)> = None;
+    let mut essayer = |indices: Vec<usize>| {
+        let somme: f64 = indices.iter().map(|&i| montant(candidats[i].0)).sum();
+        if (somme - cible).abs() >= TOLERANCE {
+            return;
+        }
+        let score = indices.iter().map(|&i| bonus(candidats[i].0)).sum::<usize>() * 10 + (10 - indices.len());
+        if meilleure.as_ref().is_none_or(|(s, _)| score > *s) {
+            meilleure = Some((score, indices));
+        }
+    };
+    for i in 0..n {
+        for j in i + 1..n {
+            essayer(vec![i, j]);
+            for k in j + 1..n {
+                essayer(vec![i, j, k]);
+            }
+        }
+    }
+    meilleure.map(|(_, indices)| indices.into_iter().map(|i| candidats[i]).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use dokos_core::date::Date;
+
+    use super::*;
+    use crate::rapprochement::suivi::{Famille, MontantSuivi, Parent};
+
+    fn jour(t: &str) -> Date {
+        t.parse().expect("date")
+    }
+
+    fn virement(numero: usize, date: &str, libelle: &str, montant: f64) -> Mouvement {
+        Mouvement {
+            numero,
+            date: jour(date),
+            journal: "BQ3".into(),
+            piece: (400 + numero).to_string(),
+            libelle: libelle.into(),
+            montant,
+            sens: Sens::Credit,
+        }
+    }
+
+    fn facture(id: &str, nom: &str, reste: f64) -> FactureARapprocher {
+        FactureARapprocher {
+            id: id.into(),
+            client: nom.into(),
+            nom_client: nom.into(),
+            date: Some(jour("2026-10-31")),
+            reste_du: reste,
+        }
+    }
+
+    fn statuts(r: &Rapprochement) -> Vec<Statut> {
+        r.lignes.iter().map(|l| l.statut).collect()
+    }
+
+    fn factures_de(r: &Rapprochement, m: usize) -> Vec<&str> {
+        r.lignes[m].affectations.iter().map(|a| r.factures[a.facture].id.as_str()).collect()
+    }
+
+    fn calculer(mouvements: Vec<Mouvement>, factures: Vec<FactureARapprocher>) -> Rapprochement {
+        Rapprochement::calculer(mouvements, factures, None, None)
+    }
+
+    #[test]
+    fn virement_du_mois_prefere() {
+        let mouvements = vec![
+            virement(1, "2026-09-14", "VIR GARNIER NADEGE", 81.0),
+            virement(2, "2026-10-12", "VIR GARNIER NADEGE", 81.0),
+            virement(3, "2026-11-11", "VIR GARNIER NADEGE", 81.0),
+            virement(4, "2026-10-12", "VIR M OU MME LACOMBE THIBAU", 158.0),
+        ];
+        let factures = vec![facture("F-1", "Nadège GARNIER", 81.0), facture("F-2", "julie lacombe", 158.0)];
+        let r = calculer(mouvements, factures);
+        assert_eq!(statuts(&r), [Statut::NonRapproche, Statut::Sur, Statut::NonRapproche, Statut::Sur]);
+        assert_eq!(factures_de(&r, 1), ["F-1"]);
+        assert_eq!(factures_de(&r, 3), ["F-2"]);
+        assert_eq!(r.mois, Some(10));
+        let b = r.bilan();
+        assert_eq!((b.surs, b.non_rapproches, b.factures_reglees, b.montant_affecte), (2, 2, 2, 239.0));
+        assert!(r.factures_a_verifier().is_empty());
+    }
+
+    #[test]
+    fn virement_pour_deux_clients() {
+        let mouvements = vec![virement(1, "2026-10-21", "VIR INST MME MOREL OU M. VASSE", 134.0)];
+        let factures = vec![
+            facture("F-1", "Sonia MOREL", 65.0),
+            facture("F-2", "Henri Jean-Pierre Vasseur", 69.0),
+            facture("F-3", "Dora PELLETIER", 69.0),
+        ];
+        let r = calculer(mouvements, factures);
+        assert_eq!(statuts(&r), [Statut::Sur]);
+        assert_eq!(factures_de(&r, 0), ["F-1", "F-2"]);
+        assert_eq!(r.statut_facture(2), StatutFacture::SansPaiement);
+    }
+
+    #[test]
+    fn montant_different_et_excedent() {
+        let mouvements = vec![virement(1, "2026-10-14", "VIR MME BLANC CHLOE OU M ROSS", 260.0)];
+        let factures = vec![facture("F-1", "Chloé BLANC", 126.0), facture("F-2", "Julien Rossignol", 130.0)];
+        let r = calculer(mouvements, factures);
+        assert_eq!(statuts(&r), [Statut::AVerifier]);
+        assert_eq!(factures_de(&r, 0), ["F-1", "F-2"]);
+        assert!(r.lignes[0].raisons.iter().any(|t| t.contains("4,00 € non affecté")), "{:?}", r.lignes[0].raisons);
+        assert_eq!(r.statut_facture(0), StatutFacture::AVerifier);
+        assert!(r.problemes(0).iter().any(|p| p.contains("4,00 € non affecté")));
+    }
+
+    #[test]
+    fn doublon_possible_signale() {
+        let mouvements = vec![
+            virement(1, "2026-10-29", "VIR INST AXEL VERDIER", 292.0),
+            virement(2, "2026-10-29", "VIR INST AXEL VERDIER", 292.0),
+        ];
+        let r = calculer(mouvements, vec![facture("F-1", "AXEL VERDIER", 292.0)]);
+        assert_eq!(statuts(&r), [Statut::AVerifier, Statut::NonRapproche]);
+        assert!(r.lignes[0].raisons[0].contains("pièce 402 du 29/10/2026"));
+    }
+
+    #[test]
+    fn hors_du_mois_et_sens_oppose() {
+        let mut sortie = virement(3, "2026-11-02", "PRLV EDF", 45.0);
+        sortie.sens = Sens::Debit;
+        let mouvements = vec![virement(1, "2026-11-11", "VIR MME DUMAS CELINE", 67.0), sortie];
+        let r = calculer(mouvements, vec![facture("F-1", "Céline Dumas", 67.0)]);
+        assert_eq!(statuts(&r), [Statut::AVerifier, Statut::Ignore]);
+        assert!(r.lignes[0].raisons[0].contains("pour une facture d'octobre 2026"), "{:?}", r.lignes[0].raisons);
+        assert_eq!(r.avertissements.len(), 1);
+    }
+
+    #[test]
+    fn avec_le_suivi() {
+        let parent = |prenom: &str, nom: &str| Parent { prenom: prenom.into(), nom: nom.into() };
+        let montant = |parent, mois, montant, date: &str| MontantSuivi { parent, mois, montant, date: jour(date) };
+        let suivi = Suivi {
+            familles: vec![
+                Famille {
+                    ligne: 2,
+                    enfants: "Lou".into(),
+                    parents: vec![parent("Clara", "FONTANEL"), parent("Yves", "BRASSAC")],
+                    montants: vec![
+                        montant(0, 9, 124.0, "2026-09-12"),
+                        montant(0, 10, 65.0, "2026-10-20"),
+                        montant(1, 10, 59.0, "2026-10-20"),
+                    ],
+                },
+                Famille {
+                    ligne: 4,
+                    enfants: "Anouk".into(),
+                    parents: vec![parent("Jeanne", "DUVERNOY")],
+                    montants: vec![montant(0, 10, 81.0, "2026-10-06")],
+                },
+            ],
+            ..Suivi::default()
+        };
+        let mouvements = vec![
+            virement(1, "2026-09-12", "VIR INST MME FONTANEL CLARA", 124.0),
+            virement(2, "2026-10-20", "VIR INST MME FONTANEL CLARA", 124.0),
+            virement(3, "2026-10-06", "VIR DUVERNOY JEANNE", 81.0),
+            virement(4, "2026-10-21", "VIR DUVERNOY JEANNE", 130.0),
+            virement(5, "2026-10-25", "VIR LEROY MARC", 70.0),
+        ];
+        let factures = vec![
+            facture("F-1", "Yves BRASSAC", 59.0),
+            facture("F-2", "Clara Fontanel", 65.0),
+            facture("F-3", "Jeanne DUVERNOY", 81.0),
+            facture("F-4", "Marc Leroy", 70.0),
+        ];
+        let r = Rapprochement::calculer(mouvements, factures, Some(suivi), Some(10));
+        assert_eq!(
+            statuts(&r),
+            [Statut::AutreMois, Statut::Sur, Statut::AVerifier, Statut::NonRapproche, Statut::AVerifier]
+        );
+        assert_eq!(factures_de(&r, 1), ["F-1", "F-2"]);
+        assert_eq!(
+            r.lignes[1].suivi.as_deref(),
+            Some("suivi (enfant Lou) : octobre de Clara FONTANEL, octobre de Yves BRASSAC")
+        );
+        assert!(r.lignes[2].raisons.iter().any(|t| t.contains("absents du suivi : BQ3 404 du 21/10/2026")));
+        assert_eq!(r.lignes[3].raisons, ["famille d'Anouk : virement absent du suivi"]);
+        // Facture sans famille : le moteur par nom et montant propose, à vérifier.
+        assert_eq!(factures_de(&r, 4), ["F-4"]);
+        assert!(r.lignes[4].raisons.iter().any(|t| t.contains("le suivi ne l'explique pas")));
+        let b = r.bilan();
+        assert_eq!((b.factures_reglees, b.factures_a_verifier, b.autre_mois), (2, 2, 1));
+        assert_eq!(r.factures_a_verifier(), [2, 3]);
+        assert_eq!(r.problemes(2), ["virements de la famille absents du suivi : BQ3 404 du 21/10/2026 (130,00 €)"]);
+        let dossier = r.dossier(2);
+        assert!(dossier.starts_with("Facture d'octobre : F-3 — Jeanne DUVERNOY — reste dû 81,00 €"), "{dossier}");
+        assert!(dossier.contains("- Jeanne DUVERNOY : octobre 81,00 € reçu le 06/10/2026"), "{dossier}");
+        assert!(dossier.contains("Proposition du logiciel : pièce 403 du 06/10/2026 pour 81,00 €."), "{dossier}");
+        assert!(dossier.contains("- pièce 404 | 21/10/2026 | VIR DUVERNOY JEANNE | 130,00 € | non rapproché"));
+    }
+
+    #[test]
+    fn avis_de_l_ia() {
+        let mouvements = vec![virement(1, "2026-10-14", "VIR MR NADIR", 1440.0)];
+        let mut r = calculer(mouvements, vec![facture("F-1", "Lina Morin", 142.0)]);
+        assert!(r.factures_a_verifier().is_empty());
+        assert!(r.dossier(0).contains("Virements candidats (nom ou montant) :\n- aucun"));
+        r.noter_avis(0, Some("BQ3 401"), Some(142.0), " paiement annuel ");
+        let avis = r.avis[0].as_ref().expect("avis");
+        assert_eq!(
+            (avis.piece.as_deref(), avis.accord, avis.explication.as_str()),
+            (Some("401"), false, "paiement annuel")
+        );
+        r.noter_avis(0, None, None, "");
+        assert!(r.avis[0].as_ref().is_some_and(|a| a.accord), "ni l'un ni l'autre ne propose de virement");
+    }
+}

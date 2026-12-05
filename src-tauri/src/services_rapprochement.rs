@@ -1,0 +1,244 @@
+//! Rapprochement des paiements : extrait de compte + factures à régler (+ suivi
+//! de scolarité) → fichier d'import « Paiements » pré-rempli, à relire puis à
+//! importer. Dokos n'est que lu ; rien n'y est écrit ici.
+
+use std::path::{Path, PathBuf};
+
+use assistant_core::OpenWebUi;
+use assistant_core::rapprochement::avis;
+use dokos_core::date::Date;
+use dokos_core::{Dokos, Transport};
+use dokos_import::modele::ContexteModele;
+use dokos_import::rapprochement::fichier::{self, Options};
+use dokos_import::rapprochement::{Rapprochement, StatutFacture, factures, lire_releve, lire_suivi};
+use dokos_import::{Cas, Referentiel, lire_fichier};
+
+use crate::erreurs::{ErreurVue, erreur as texte};
+use crate::services::Resultat;
+use crate::vues::*;
+
+pub const DOSSIER_RAPPROCHEMENTS: &str = "rapprochements";
+/// Cas à vérifier soumis au second avis de l'IA, au plus.
+const AVIS_IA_MAX: usize = 30;
+
+fn chemin(texte: &Option<String>) -> Option<&Path> {
+    texte.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(Path::new)
+}
+
+/// Fichier libre `paiements-AAAA-MM-JJ.xlsx`, `…-2.xlsx`, `…-3.xlsx`…
+fn nom_libre(dossier: &Path, aujourdhui: Date) -> PathBuf {
+    let base = format!("paiements-{aujourdhui}");
+    (1..)
+        .map(|i| dossier.join(if i == 1 { format!("{base}.xlsx") } else { format!("{base}-{i}.xlsx") }))
+        .find(|p| !p.exists())
+        .unwrap_or_else(|| dossier.join(format!("{base}.xlsx")))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn rapprocher<D: Transport, I: Transport>(
+    dokos: &Dokos<D>,
+    ia: Option<&OpenWebUi<I>>,
+    demande: &DemandeRapprochement,
+    url_dokos: &str,
+    societe: Option<&str>,
+    dossier: &Path,
+    aujourdhui: Date,
+    mut avertissements: Vec<String>,
+) -> Resultat<ResultatRapprochementVue> {
+    let mode = demande.mode_de_paiement.trim();
+    if mode.is_empty() {
+        return Err(ErreurVue::validation("choisissez le mode de paiement des virements"));
+    }
+    let releve_chemin = Path::new(demande.releve.trim());
+    if releve_chemin.as_os_str().is_empty() {
+        return Err(ErreurVue::validation("choisissez d'abord l'extrait de compte"));
+    }
+    let releve = lire_releve(releve_chemin).map_err(texte)?;
+    avertissements.extend(releve.avertissements);
+
+    let referentiel = Referentiel::lire(dokos, Cas::Paiements).map_err(texte)?;
+    let a_rapprocher = match chemin(&demande.factures) {
+        Some(p) => {
+            let (liste, remarques) =
+                factures::du_fichier(&lire_fichier(p).map_err(texte)?, &referentiel.factures_a_regler)
+                    .map_err(texte)?;
+            avertissements.extend(remarques);
+            liste
+        }
+        None => factures::toutes(&referentiel.factures_a_regler),
+    };
+    if a_rapprocher.is_empty() {
+        return Err(ErreurVue::validation("aucune facture à régler dans Dokos : rien à rapprocher"));
+    }
+    let suivi = match chemin(&demande.suivi) {
+        Some(p) => {
+            let suivi = lire_suivi(p).map_err(texte)?;
+            avertissements.extend(suivi.avertissements.iter().cloned());
+            Some(suivi)
+        }
+        None => None,
+    };
+
+    let mut r = Rapprochement::calculer(releve.mouvements, a_rapprocher, suivi, demande.mois);
+    if let Some(ia) = ia {
+        let cas = r.factures_a_verifier();
+        if cas.len() > AVIS_IA_MAX {
+            avertissements.push(format!(
+                "second avis de l'IA limité aux {AVIS_IA_MAX} premières factures à vérifier sur {}",
+                cas.len()
+            ));
+        }
+        for f in cas.into_iter().take(AVIS_IA_MAX) {
+            match avis(ia, &r.dossier(f)) {
+                Ok(a) => r.noter_avis(f, a.piece.as_deref(), a.montant, &a.explication),
+                Err(e) => {
+                    avertissements.push(format!("second avis de l'IA interrompu : {e}"));
+                    break;
+                }
+            }
+        }
+    }
+    let avertissements: Vec<String> = r.avertissements.iter().cloned().chain(avertissements).collect();
+
+    let contexte = ContexteModele {
+        url_dokos: url_dokos.to_owned(),
+        date: aujourdhui.to_string(),
+        societe: societe.map(str::to_owned),
+    };
+    let options = Options { mode_de_paiement: mode.to_owned(), inclure_a_verifier: demande.inclure_a_verifier };
+    let octets = fichier::classeur(&r, &referentiel, &contexte, &options).map_err(texte)?;
+    let dossier = dossier.join(DOSSIER_RAPPROCHEMENTS);
+    std::fs::create_dir_all(&dossier).map_err(|e| ErreurVue::fichier(format!("{} : {e}", dossier.display())))?;
+    let destination = nom_libre(&dossier, aujourdhui);
+    std::fs::write(&destination, octets).map_err(|e| ErreurVue::fichier(format!("{} : {e}", destination.display())))?;
+    tracing::info!(chemin = %destination.display(), "rapprochement des paiements préparé");
+
+    Ok(vue(&r, destination.display().to_string(), fichier::lignes_import(&r, &options).len(), avertissements))
+}
+
+fn vue(
+    r: &Rapprochement,
+    fichier: String,
+    lignes_import: usize,
+    avertissements: Vec<String>,
+) -> ResultatRapprochementVue {
+    let b = r.bilan();
+    let mut factures: Vec<(usize, FactureRapprocheeVue)> = (0..r.factures.len())
+        .filter_map(|f| {
+            let statut = r.statut_facture(f);
+            let rang = match statut {
+                StatutFacture::AVerifier => 0,
+                StatutFacture::Partielle => 1,
+                StatutFacture::SansPaiement => 2,
+                StatutFacture::Reglee => return None,
+            };
+            let facture = &r.factures[f];
+            let lignes = r.lignes_de(f);
+            Some((
+                rang,
+                FactureRapprocheeVue {
+                    id: facture.id.clone(),
+                    client: facture.nom_client.clone(),
+                    reste_du: facture.reste_du,
+                    statut: match statut {
+                        StatutFacture::AVerifier => "a_verifier",
+                        StatutFacture::Partielle => "partielle",
+                        StatutFacture::SansPaiement => "sans_paiement",
+                        StatutFacture::Reglee => "reglee",
+                    }
+                    .to_owned(),
+                    libelle_statut: statut.libelle().to_owned(),
+                    affecte: lignes.iter().map(|&m| r.part(m, f)).sum(),
+                    pieces: lignes.iter().map(|&m| r.mouvements[m].piece.clone()).collect(),
+                    problemes: r.problemes(f),
+                    avis: r.avis.get(f).and_then(Option::as_ref).map(|a| AvisIaVue {
+                        piece: a.piece.clone(),
+                        montant: a.montant,
+                        explication: a.explication.clone(),
+                        accord: a.accord,
+                    }),
+                },
+            ))
+        })
+        .collect();
+    factures.sort_by_key(|(rang, _)| *rang);
+    ResultatRapprochementVue {
+        fichier,
+        mois: r.mois,
+        avec_suivi: r.suivi.is_some(),
+        bilan: BilanRapprochementVue {
+            surs: b.surs,
+            a_verifier: b.a_verifier,
+            non_rapproches: b.non_rapproches,
+            autre_mois: b.autre_mois,
+            ignores: b.ignores,
+            factures: r.factures.len(),
+            factures_reglees: b.factures_reglees,
+            factures_a_verifier: b.factures_a_verifier,
+            factures_partielles: b.factures_partielles,
+            factures_sans_paiement: b.factures_sans_paiement,
+            montant_affecte: b.montant_affecte,
+            lignes_import,
+        },
+        factures: factures.into_iter().map(|(_, f)| f).collect(),
+        avertissements,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dokos_core::transport::faux::FauxTransport;
+    use serde_json::json;
+
+    use super::*;
+
+    fn demande(releve: &Path) -> DemandeRapprochement {
+        DemandeRapprochement {
+            releve: releve.display().to_string(),
+            factures: None,
+            suivi: Some("  ".into()),
+            mois: None,
+            mode_de_paiement: "Virement".into(),
+            inclure_a_verifier: true,
+            ia: false,
+        }
+    }
+
+    #[test]
+    fn fichier_prepare_depuis_un_releve_csv() {
+        let dossier = std::env::temp_dir().join(format!("dokos-asso-rapprochement-{}", std::process::id()));
+        std::fs::create_dir_all(&dossier).expect("dossier");
+        let releve = dossier.join("releve.csv");
+        std::fs::write(&releve, "Date;Libellé;Crédit\n12/10/2026;VIR GARNIER NADEGE;81,00\n13/10/2026;VIR INCONNU;5\n")
+            .expect("relevé");
+
+        let faux = FauxTransport::new();
+        // Référentiel des paiements : factures à régler, puis modes de paiement.
+        faux.repondre_json(
+            200,
+            &json!({"data": [{"name": "F-1", "customer": "CUST-1", "customer_name": "Nadège Garnier",
+                "posting_date": "2026-10-31", "outstanding_amount": 81.0, "currency": "EUR", "company": "Asso"}]}),
+        );
+        faux.repondre_json(200, &json!({"data": [{"name": "Virement"}]}));
+        let jour: Date = "2026-11-03".parse().expect("date");
+        let vue = rapprocher(
+            &Dokos::new(&faux),
+            None::<&OpenWebUi<&FauxTransport>>,
+            &demande(&releve),
+            "https://d.test",
+            None,
+            &dossier,
+            jour,
+            Vec::new(),
+        )
+        .expect("rapprochement");
+        assert!(vue.fichier.ends_with("paiements-2026-11-03.xlsx"), "{}", vue.fichier);
+        assert_eq!((vue.bilan.surs, vue.bilan.non_rapproches, vue.bilan.lignes_import), (1, 1, 1));
+        assert!(vue.factures.is_empty(), "facture réglée : pas listée");
+        assert_eq!(
+            nom_libre(&dossier.join(DOSSIER_RAPPROCHEMENTS), jour).file_name().and_then(|n| n.to_str()),
+            Some("paiements-2026-11-03-2.xlsx")
+        );
+        let _ = std::fs::remove_dir_all(&dossier);
+    }
+}

@@ -31,12 +31,33 @@ pub fn nom_fichier_modele(cas: Cas) -> String {
     format!("modele-{}.xlsx", cas.nom())
 }
 
-/// Classeur modèle, en mémoire.
-pub fn generer_modele(cas: Cas, referentiel: &Referentiel, contexte: &ContexteModele) -> Result<Vec<u8>, ErreurImport> {
-    construire(cas, referentiel, contexte).map_err(|e| ErreurImport::Fichier(format!("génération du modèle : {e}")))
+/// Ligne de données d'un modèle pré-rempli (par exemple par le rapprochement
+/// des paiements), dans l'ordre des colonnes du cas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LigneRemplie {
+    pub valeurs: Vec<String>,
+    /// Ligne à relire : surlignée en orange, avec cette remarque en note.
+    pub remarque: Option<String>,
 }
 
-fn construire(cas: Cas, referentiel: &Referentiel, contexte: &ContexteModele) -> Result<Vec<u8>, XlsxError> {
+/// Fond des lignes à relire.
+pub const COULEUR_A_VERIFIER: u32 = 0xFFE0B2;
+
+/// Classeur modèle, en mémoire.
+pub fn generer_modele(cas: Cas, referentiel: &Referentiel, contexte: &ContexteModele) -> Result<Vec<u8>, ErreurImport> {
+    classeur_modele(cas, referentiel, contexte, None)
+        .and_then(|mut classeur| classeur.save_to_buffer())
+        .map_err(|e| ErreurImport::Fichier(format!("génération du modèle : {e}")))
+}
+
+/// Classeur modèle à compléter ou à enregistrer. Avec `lignes`, l'onglet
+/// Données les contient à partir de la ligne 2, à la place de la ligne d'exemple.
+pub fn classeur_modele(
+    cas: Cas,
+    referentiel: &Referentiel,
+    contexte: &ContexteModele,
+    lignes: Option<&[LigneRemplie]>,
+) -> Result<Workbook, XlsxError> {
     let colonnes = cas.colonnes();
     let exemple = cas.exemple();
     let mut classeur = Workbook::new();
@@ -56,7 +77,7 @@ fn construire(cas: Cas, referentiel: &Referentiel, contexte: &ContexteModele) ->
     let positions = listes(&mut classeur, referentiel)?;
     // L'onglet Données est ajouté après Listes pour que les validations y fassent référence,
     // puis placé en premier onglet actif.
-    donnees(classeur.add_worksheet(), cas, &colonnes, &exemple, &positions)?;
+    donnees(classeur.add_worksheet(), &colonnes, &exemple, lignes, &positions)?;
     marque(classeur.add_worksheet(), cas, contexte)?;
 
     // Ordre d'affichage : Mode d'emploi, Données, Listes.
@@ -65,7 +86,7 @@ fn construire(cas: Cas, referentiel: &Referentiel, contexte: &ContexteModele) ->
     if let Some(donnees) = feuilles.get_mut(1) {
         donnees.set_active(true);
     }
-    classeur.save_to_buffer()
+    Ok(classeur)
 }
 
 fn mode_emploi(
@@ -162,9 +183,9 @@ fn listes(classeur: &mut Workbook, referentiel: &Referentiel) -> Result<Vec<(Str
 
 fn donnees(
     feuille: &mut Worksheet,
-    cas: Cas,
     colonnes: &[Colonne],
     exemple: &[String],
+    lignes: Option<&[LigneRemplie]>,
     positions: &[(String, u16, u32)],
 ) -> Result<(), XlsxError> {
     feuille.set_name(ONGLET_DONNEES)?;
@@ -190,8 +211,10 @@ fn donnees(
             feuille.insert_note(0, c, &note)?;
         }
         // Ligne d'exemple écrite comme une ligne saisie : dates et nombres typés, sans style à part.
-        if let Some(valeur) = exemple.get(i) {
-            ecrire_valeur(feuille, 1, c, colonne.genre, valeur, &date)?;
+        if lignes.is_none()
+            && let Some(valeur) = exemple.get(i)
+        {
+            ecrire_valeur(feuille, 1, c, colonne.genre, valeur, None)?;
         }
         let validation = match colonne.genre {
             Genre::OuiNon => Some(DataValidation::new().allow_list_strings(&["Oui", "Non"])?),
@@ -218,7 +241,18 @@ fn donnees(
             feuille.add_data_validation(1, c, LIGNES_PREPAREES, c, &validation)?;
         }
     }
-    let _ = cas;
+    for (i, ligne) in lignes.unwrap_or_default().iter().enumerate() {
+        let numero = i as u32 + 1;
+        let fond = ligne.remarque.as_ref().map(|_| Color::RGB(COULEUR_A_VERIFIER));
+        for (c, colonne) in colonnes.iter().enumerate() {
+            let valeur = ligne.valeurs.get(c).map(String::as_str).unwrap_or_default();
+            ecrire_valeur(feuille, numero, c as u16, colonne.genre, valeur, fond)?;
+        }
+        if let Some(remarque) = &ligne.remarque {
+            let note = Note::new(remarque.as_str()).set_author("Dokos Asso").add_author_prefix(false);
+            feuille.insert_note(numero, 0, &note)?;
+        }
+    }
     Ok(())
 }
 
@@ -240,24 +274,33 @@ fn marque(feuille: &mut Worksheet, cas: Cas, contexte: &ContexteModele) -> Resul
 }
 
 /// Écrit `valeur` comme l'écrirait un utilisateur : une date en date Excel, un
-/// nombre en nombre, le reste en texte.
+/// nombre en nombre, le reste en texte. `fond` : couleur de la cellule, s'il y en a une.
 fn ecrire_valeur(
     feuille: &mut Worksheet,
     ligne: u32,
     colonne: u16,
     genre: Genre,
     valeur: &str,
-    format_date: &Format,
+    fond: Option<Color>,
 ) -> Result<(), XlsxError> {
     let date = (genre == Genre::Date)
         .then(|| valeur.parse::<Date>().ok())
         .flatten()
         .and_then(|d| ExcelDateTime::from_ymd(d.annee(), d.mois(), d.jour()).ok());
     let nombre = (genre == Genre::Nombre).then(|| valeur.replace(',', ".").parse::<f64>().ok()).flatten();
+    let format = match fond {
+        Some(couleur) => Format::new().set_background_color(couleur),
+        None => Format::new(),
+    };
     match (date, nombre) {
-        (Some(date), _) => feuille.write_datetime_with_format(ligne, colonne, &date, format_date)?,
+        (Some(date), _) => {
+            feuille.write_datetime_with_format(ligne, colonne, &date, &format.set_num_format("dd/mm/yyyy"))?
+        }
+        (_, Some(nombre)) if fond.is_some() => feuille.write_number_with_format(ligne, colonne, nombre, &format)?,
         (_, Some(nombre)) => feuille.write_number(ligne, colonne, nombre)?,
+        _ if valeur.is_empty() && fond.is_some() => feuille.write_blank(ligne, colonne, &format)?,
         _ if valeur.is_empty() => feuille,
+        _ if fond.is_some() => feuille.write_string_with_format(ligne, colonne, valeur, &format)?,
         _ => feuille.write_string(ligne, colonne, valeur)?,
     };
     Ok(())

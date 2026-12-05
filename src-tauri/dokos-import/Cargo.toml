@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 calamine.workspace = true
 dokos-core.workspace = true
+pdf-extract.workspace = true
 rust_xlsxwriter.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -17,7 +17,10 @@ use crate::connexions;
 use crate::erreurs::{ErreurVue, erreur};
 use crate::services::{self, Resultat};
 use crate::vues::*;
-use crate::{services_catalogue, services_ia, services_import, services_listes, services_modeles, services_suivi};
+use crate::{
+    services_catalogue, services_ia, services_import, services_listes, services_modeles, services_rapprochement,
+    services_suivi,
+};
 
 async fn bloquant<T, F>(f: F) -> Resultat<T>
 where
@@ -521,6 +524,67 @@ pub async fn creer_import(
             Err(e) => noter(profil, "import", cas.nom(), "", "erreur", &e.message),
         }
         resultat
+    })
+    .await
+}
+
+// --- Rapprochement des paiements ------------------------------------------------
+
+/// Extrait de compte : PDF, Excel ou CSV.
+#[tauri::command]
+pub async fn choisir_releve() -> Resultat<Option<String>> {
+    bloquant(|| {
+        let dialogue = rfd::AsyncFileDialog::new()
+            .set_title("Extrait de compte")
+            .add_filter("Extraits de compte", &["pdf", "xlsx", "xls", "ods", "csv"]);
+        let choisi = tauri::async_runtime::block_on(dialogue.pick_file());
+        Ok(choisi.map(|f| f.path().display().to_string()))
+    })
+    .await
+}
+
+/// Modes de paiement actifs de Dokos, pour la liste déroulante.
+#[tauri::command]
+pub async fn modes_de_paiement() -> Resultat<Vec<String>> {
+    bloquant(|| {
+        let (_, dokos) = connexions::connecter(profil(dokos_import::Cas::Paiements.profil())?)?;
+        dokos_core::paiement::lister_modes_de_paiement(&dokos).map_err(erreur)
+    })
+    .await
+}
+
+/// Prépare le fichier d'import des paiements en
+/// `Documents\Dokos\rapprochements`. Lecture seule dans Dokos ; l'IA, si elle
+/// est demandée, ne donne qu'un second avis sur les cas à vérifier.
+#[tauri::command]
+pub async fn rapprocher_paiements(
+    demande: DemandeRapprochement,
+    aujourdhui: String,
+) -> Resultat<ResultatRapprochementVue> {
+    bloquant(move || {
+        let (config, dokos) = connexions::connecter(profil(dokos_import::Cas::Paiements.profil())?)?;
+        let mut avertissements = Vec::new();
+        let ia = if demande.ia {
+            match connexions::connecter_ia() {
+                Ok(ia) => Some(ia),
+                Err(e) => {
+                    avertissements.push(format!("second avis de l'IA impossible : {}", e.message));
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        services_rapprochement::rapprocher(
+            &dokos,
+            ia.as_ref().map(|ia| &ia.1),
+            &demande,
+            &config.url_base(),
+            config.societe.as_deref(),
+            &dossier_documents()?,
+            self::aujourdhui(&aujourdhui)?,
+            avertissements,
+        )
     })
     .await
 }

@@ -19,6 +19,7 @@ mod services_ia;
 mod services_import;
 mod services_listes;
 mod services_modeles;
+mod services_rapprochement;
 mod services_suivi;
 mod vues;
 
@@ -65,6 +66,9 @@ fn main() {
             commandes::choisir_fichier,
             commandes::analyser_import,
             commandes::creer_import,
+            commandes::choisir_releve,
+            commandes::modes_de_paiement,
+            commandes::rapprocher_paiements,
             commandes::etat_ia,
             commandes::enregistrer_ia,
             commandes::tester_ia,

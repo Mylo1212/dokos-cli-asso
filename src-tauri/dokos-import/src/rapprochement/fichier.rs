@@ -1,0 +1,326 @@
+//! Classeur produit par le rapprochement : le modèle d'import « Paiements »
+//! (mêmes listes déroulantes et même marque qu'un modèle téléchargé) avec
+//! l'onglet Données rempli, et un onglet « Rapprochement » qui explique chaque
+//! ligne du relevé et chaque facture.
+//!
+//! Lignes de Données : une par part de virement affectée à une facture. Les
+//! lignes à vérifier sont surlignées en orange, avec leur raison en note ;
+//! elles peuvent aussi être laissées de côté.
+
+use dokos_core::date::Date;
+use rust_xlsxwriter::{Color, ExcelDateTime, Format, Workbook, Worksheet, XlsxError};
+
+use super::appariement::{Rapprochement, Statut, StatutFacture};
+use super::{date_courte, nom_du_mois};
+use crate::ErreurImport;
+use crate::cas::Cas;
+use crate::modele::{COULEUR_A_VERIFIER, ContexteModele, LigneRemplie, classeur_modele};
+use crate::referentiel::Referentiel;
+
+pub const ONGLET_RAPPROCHEMENT: &str = "Rapprochement";
+/// Longueur maximale de la référence d'un paiement.
+const REFERENCE_MAX: usize = 140;
+const COULEUR_SUR: u32 = 0xC8E6C9;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Options {
+    /// Mode de paiement de Dokos écrit sur chaque ligne (« Virement »…).
+    pub mode_de_paiement: String,
+    /// Mettre aussi les propositions à vérifier dans Données (en orange).
+    pub inclure_a_verifier: bool,
+}
+
+/// Référence du paiement : journal, pièce et libellé du relevé.
+pub fn reference(r: &Rapprochement, m: usize) -> String {
+    let v = &r.mouvements[m];
+    let texte = [v.journal.trim(), v.piece.trim(), v.libelle.trim()]
+        .into_iter()
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    texte.chars().take(REFERENCE_MAX).collect()
+}
+
+/// Lignes de l'onglet Données, par date puis pièce du relevé.
+pub fn lignes_import(r: &Rapprochement, options: &Options) -> Vec<LigneRemplie> {
+    let mut ordre: Vec<usize> = (0..r.mouvements.len()).collect();
+    ordre.sort_by_key(|&m| {
+        let v = &r.mouvements[m];
+        (v.date, v.piece.parse::<u64>().unwrap_or(u64::MAX), m)
+    });
+    let mut lignes = Vec::new();
+    for m in ordre {
+        let ligne = &r.lignes[m];
+        let a_verifier = match ligne.statut {
+            Statut::Sur => false,
+            Statut::AVerifier if options.inclure_a_verifier => true,
+            _ => continue,
+        };
+        for a in &ligne.affectations {
+            let facture = &r.factures[a.facture];
+            let note = a_verifier.then(|| remarque(r, a.facture));
+            lignes.push(LigneRemplie {
+                valeurs: vec![
+                    String::new(),
+                    facture.id.clone(),
+                    r.mouvements[m].date.to_string(),
+                    format!("{:.2}", a.montant),
+                    options.mode_de_paiement.clone(),
+                    reference(r, m),
+                ],
+                remarque: note,
+            });
+        }
+    }
+    lignes
+}
+
+/// Note d'une ligne à vérifier : problèmes de la facture, puis avis de l'IA.
+fn remarque(r: &Rapprochement, f: usize) -> String {
+    let mut texte = format!("À vérifier : {}", r.problemes(f).join(" ; "));
+    if let Some(avis) = r.avis.get(f).and_then(Option::as_ref) {
+        texte.push_str(&format!(
+            "\nAvis de l'IA ({}) : {}{}",
+            if avis.accord { "d'accord" } else { "pas d'accord" },
+            avis.piece.as_deref().map(|p| format!("pièce {p}. ")).unwrap_or_else(|| "aucun virement. ".to_owned()),
+            avis.explication
+        ));
+    }
+    texte
+}
+
+/// Classeur complet, en mémoire.
+pub fn classeur(
+    r: &Rapprochement,
+    referentiel: &Referentiel,
+    contexte: &ContexteModele,
+    options: &Options,
+) -> Result<Vec<u8>, ErreurImport> {
+    let lignes = lignes_import(r, options);
+    let ecrire = || -> Result<Vec<u8>, XlsxError> {
+        let mut classeur: Workbook = classeur_modele(Cas::Paiements, referentiel, contexte, Some(lignes.as_slice()))?;
+        feuille_rapprochement(classeur.add_worksheet(), r, contexte)?;
+        classeur.save_to_buffer()
+    };
+    ecrire().map_err(|e| ErreurImport::Fichier(format!("fichier du rapprochement : {e}")))
+}
+
+fn feuille_rapprochement(
+    feuille: &mut Worksheet,
+    r: &Rapprochement,
+    contexte: &ContexteModele,
+) -> Result<(), XlsxError> {
+    feuille.set_name(ONGLET_RAPPROCHEMENT)?;
+    let titre = Format::new().set_bold().set_font_size(13);
+    let gras = Format::new().set_bold().set_background_color(Color::RGB(0xEEEEEE));
+    let date = Format::new().set_num_format("dd/mm/yyyy");
+    let euros = Format::new().set_num_format("#,##0.00 €");
+    let fond = |couleur: Option<u32>| match couleur {
+        Some(c) => Format::new().set_background_color(Color::RGB(c)),
+        None => Format::new(),
+    };
+
+    let mois = r.mois.map(|m| format!(" — {}", nom_du_mois(m))).unwrap_or_default();
+    feuille.write_string_with_format(0, 0, format!("Rapprochement des paiements{mois}"), &titre)?;
+    let suivi = if r.suivi.is_some() { "avec le suivi de scolarité" } else { "sans suivi" };
+    feuille.write_string(
+        1,
+        0,
+        format!("Préparé le {}, {suivi}. Rien n'est enregistré dans Dokos avant l'import.", contexte.date),
+    )?;
+    let mut ligne = 3;
+
+    feuille.write_string_with_format(ligne, 0, "Lignes du relevé", &titre)?;
+    ligne += 1;
+    let entetes =
+        ["Ligne", "Date", "Pièce", "Libellé", "Montant", "Statut", "Facture(s)", "Client(s)", "Affecté", "Explication"];
+    for (c, entete) in entetes.iter().enumerate() {
+        feuille.write_string_with_format(ligne, c as u16, *entete, &gras)?;
+    }
+    ligne += 1;
+    for (m, v) in r.mouvements.iter().enumerate() {
+        let l = &r.lignes[m];
+        let couleur = match l.statut {
+            Statut::Sur => Some(COULEUR_SUR),
+            Statut::AVerifier => Some(COULEUR_A_VERIFIER),
+            _ => None,
+        };
+        feuille.write_number(ligne, 0, v.numero as f64)?;
+        ecrire_date(feuille, ligne, 1, v.date, &date)?;
+        feuille.write_string(ligne, 2, format!("{} {}", v.journal, v.piece).trim())?;
+        feuille.write_string(ligne, 3, &v.libelle)?;
+        feuille.write_number_with_format(ligne, 4, v.montant, &euros)?;
+        feuille.write_string_with_format(ligne, 5, l.statut.libelle(), &fond(couleur))?;
+        let ids: Vec<&str> = l.affectations.iter().map(|a| r.factures[a.facture].id.as_str()).collect();
+        let clients: Vec<&str> = l.affectations.iter().map(|a| r.factures[a.facture].nom_client.as_str()).collect();
+        feuille.write_string(ligne, 6, ids.join(", "))?;
+        feuille.write_string(ligne, 7, clients.join(", "))?;
+        if !l.affectations.is_empty() {
+            feuille.write_number_with_format(ligne, 8, l.montant_affecte(), &euros)?;
+        }
+        feuille.write_string(ligne, 9, l.explication())?;
+        ligne += 1;
+    }
+
+    ligne += 1;
+    feuille.write_string_with_format(ligne, 0, "Factures", &titre)?;
+    ligne += 1;
+    let entetes = [
+        "Facture",
+        "Client",
+        "Date",
+        "Reste dû",
+        "Statut",
+        "Affecté",
+        "Pièce(s)",
+        "Problèmes",
+        "Avis IA : pièce",
+        "Avis IA : montant",
+        "Avis IA d'accord ?",
+        "Avis IA : explication",
+    ];
+    for (c, entete) in entetes.iter().enumerate() {
+        feuille.write_string_with_format(ligne, c as u16, *entete, &gras)?;
+    }
+    ligne += 1;
+    for (f, facture) in r.factures.iter().enumerate() {
+        let statut = r.statut_facture(f);
+        let couleur = match statut {
+            StatutFacture::Reglee => Some(COULEUR_SUR),
+            StatutFacture::AVerifier => Some(COULEUR_A_VERIFIER),
+            _ => None,
+        };
+        let lignes = r.lignes_de(f);
+        feuille.write_string(ligne, 0, &facture.id)?;
+        feuille.write_string(ligne, 1, &facture.nom_client)?;
+        if let Some(d) = facture.date {
+            ecrire_date(feuille, ligne, 2, d, &date)?;
+        }
+        feuille.write_number_with_format(ligne, 3, facture.reste_du, &euros)?;
+        feuille.write_string_with_format(ligne, 4, statut.libelle(), &fond(couleur))?;
+        let affecte: f64 = lignes.iter().map(|&m| r.part(m, f)).sum();
+        if affecte > 0.0 {
+            feuille.write_number_with_format(ligne, 5, affecte, &euros)?;
+        }
+        let pieces: Vec<&str> = lignes.iter().map(|&m| r.mouvements[m].piece.as_str()).collect();
+        feuille.write_string(ligne, 6, pieces.join(", "))?;
+        feuille.write_string(ligne, 7, r.problemes(f).join(" ; "))?;
+        if let Some(avis) = r.avis.get(f).and_then(Option::as_ref) {
+            feuille.write_string(ligne, 8, avis.piece.as_deref().unwrap_or("aucune"))?;
+            if let Some(montant) = avis.montant {
+                feuille.write_number_with_format(ligne, 9, montant, &euros)?;
+            }
+            feuille.write_string(ligne, 10, if avis.accord { "oui" } else { "NON" })?;
+            feuille.write_string(ligne, 11, &avis.explication)?;
+        }
+        ligne += 1;
+    }
+
+    if !r.avertissements.is_empty() {
+        ligne += 1;
+        feuille.write_string_with_format(ligne, 0, "Avertissements", &titre)?;
+        for avertissement in &r.avertissements {
+            ligne += 1;
+            feuille.write_string(ligne, 0, avertissement)?;
+        }
+    }
+
+    for (c, largeur) in [8.0, 12.0, 12.0, 40.0, 12.0, 14.0, 22.0, 30.0, 12.0, 80.0, 12.0, 60.0].iter().enumerate() {
+        feuille.set_column_width(c as u16, *largeur)?;
+    }
+    feuille.set_freeze_panes(5, 0)?;
+    Ok(())
+}
+
+fn ecrire_date(feuille: &mut Worksheet, ligne: u32, colonne: u16, d: Date, format: &Format) -> Result<(), XlsxError> {
+    match ExcelDateTime::from_ymd(d.annee(), d.mois(), d.jour()) {
+        Ok(excel) => feuille.write_datetime_with_format(ligne, colonne, &excel, format)?,
+        Err(_) => feuille.write_string(ligne, colonne, date_courte(d))?,
+    };
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use calamine::Reader;
+    use dokos_core::date::Date;
+
+    use super::*;
+    use crate::lecture::lire_octets;
+    use crate::rapprochement::factures::FactureARapprocher;
+    use crate::rapprochement::releve::{Mouvement, Sens};
+
+    fn virement(numero: usize, date: &str, libelle: &str, montant: f64) -> Mouvement {
+        Mouvement {
+            numero,
+            date: date.parse::<Date>().expect("date"),
+            journal: "BQ3".into(),
+            piece: (400 + numero).to_string(),
+            libelle: libelle.into(),
+            montant,
+            sens: Sens::Credit,
+        }
+    }
+
+    fn facture(id: &str, nom: &str, reste: f64) -> FactureARapprocher {
+        FactureARapprocher {
+            id: id.into(),
+            client: nom.into(),
+            nom_client: nom.into(),
+            date: "2026-10-31".parse().ok(),
+            reste_du: reste,
+        }
+    }
+
+    fn exemple() -> Rapprochement {
+        let mouvements = vec![
+            virement(2, "2026-10-14", "VIR MME BLANC CHLOE OU M ROSS", 260.0),
+            virement(1, "2026-10-12", "VIR GARNIER NADEGE", 81.0),
+            virement(3, "2026-10-20", "VIR INCONNU", 12.0),
+        ];
+        let factures = vec![
+            facture("F-1", "Nadège GARNIER", 81.0),
+            facture("F-2", "Chloé BLANC", 126.0),
+            facture("F-3", "Julien Rossignol", 130.0),
+        ];
+        Rapprochement::calculer(mouvements, factures, None, None)
+    }
+
+    fn options(inclure_a_verifier: bool) -> Options {
+        Options { mode_de_paiement: "Virement".into(), inclure_a_verifier }
+    }
+
+    #[test]
+    fn lignes_dans_l_ordre_du_releve() {
+        let r = exemple();
+        let lignes = lignes_import(&r, &options(true));
+        let factures: Vec<&str> = lignes.iter().map(|l| l.valeurs[1].as_str()).collect();
+        assert_eq!(factures, ["F-1", "F-2", "F-3"]);
+        assert_eq!(lignes[0].valeurs, ["", "F-1", "2026-10-12", "81.00", "Virement", "BQ3 401 VIR GARNIER NADEGE"]);
+        assert_eq!(lignes[0].remarque, None);
+        let note = lignes[1].remarque.as_deref().expect("à vérifier");
+        assert!(note.starts_with("À vérifier : virement de 260,00 €"), "{note}");
+        assert_eq!(lignes_import(&r, &options(false)).len(), 1, "lignes à vérifier laissées de côté");
+    }
+
+    #[test]
+    fn classeur_relu_comme_un_modele() {
+        let mut r = exemple();
+        r.noter_avis(1, Some("402"), Some(126.0), "même famille");
+        let contexte =
+            ContexteModele { url_dokos: "https://dokos.exemple.fr".into(), date: "2026-11-03".into(), societe: None };
+        let octets = classeur(&r, &Referentiel::default(), &contexte, &options(true)).expect("classeur");
+        let tableau = lire_octets(&octets, "xlsx").expect("relecture");
+        assert_eq!(tableau.marque.as_ref().map(|m| m.cas), Some(Cas::Paiements));
+        assert_eq!(tableau.lignes.len(), 3);
+        assert_eq!(tableau.lignes[0].1[1], "F-1");
+        let mut lu = calamine::open_workbook_auto_from_rs(Cursor::new(octets)).expect("classeur");
+        assert!(lu.sheet_names().iter().any(|n| n == ONGLET_RAPPROCHEMENT));
+        let feuille = lu.worksheet_range(ONGLET_RAPPROCHEMENT).expect("onglet");
+        let textes: Vec<String> = feuille.cells().map(|(_, _, c)| c.to_string()).collect();
+        assert!(textes.iter().any(|t| t == "non rapproché"));
+        assert!(textes.iter().any(|t| t == "même famille"));
+    }
+}

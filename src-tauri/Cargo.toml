@@ -72,6 +72,7 @@ tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "ansi"] }
 calamine = "0.38"
+pdf-extract = "0.12"
 rust_xlsxwriter = "0.102"
 rfd = "0.17"
 

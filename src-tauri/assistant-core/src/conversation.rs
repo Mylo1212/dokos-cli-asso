@@ -1,11 +1,15 @@
-//! Chatbot de l'appli : qualifie la demande, indique l'onglet où la faire,
-//! explique la procédure et, quand la demande est assez complète, propose
-//! de pré-remplir le formulaire de l'onglet.
+//! Chatbot de l'appli, avec deux rôles :
+//! - **guide** : explique le fonctionnement du logiciel (onglets, circuit
+//!   Dokos → Excel → Cegid Loop, procédures pas à pas), d'après le guide de
+//!   l'utilisateur joint à la compilation ;
+//! - **pré-remplissage** : quand la demande est assez complète, propose de
+//!   remplir le formulaire d'un onglet (devis, export, import, grand livre,
+//!   nouvel article) ou d'ouvrir le rapprochement des paiements.
 //!
-//! Il ne lit ni n'écrit rien dans Dokos : sa seule source est le guide de
-//! l'utilisateur, joint à la compilation. Sa réponse est un JSON strict ;
-//! l'onglet et l'action sont vérifiés ici, le texte n'est jamais interprété
-//! comme du HTML par l'interface.
+//! Il n'écrit rien dans Dokos et n'y lit que des fiches, à sa demande, par une
+//! recherche en lecture seule. Sa réponse est un JSON strict : onglet, action
+//! et valeurs à pré-remplir sont vérifiés ici ; le texte n'est jamais
+//! interprété comme du HTML par l'interface.
 
 use std::fmt;
 use std::str::FromStr;
@@ -13,6 +17,7 @@ use std::str::FromStr;
 use dokos_core::Transport;
 use dokos_core::date::Date;
 use dokos_core::fiche::{Fiche, GenreFiche};
+use dokos_core::grand_livre::JournalFichier;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -33,6 +38,10 @@ const ETAPE_MAX: usize = 300;
 pub const DONNEES_MAX: usize = 8_000;
 /// Longueur maximale du texte cherché.
 const RECHERCHE_MAX: usize = 140;
+/// Longueur maximale d'une valeur pré-remplie (code, libellé, journal…).
+const VALEUR_MAX: usize = 140;
+/// Cas d'import que l'assistant peut choisir (noms de `dokos-import`).
+pub const CAS_IMPORT: [&str; 4] = ["factures", "paiements", "articles", "clients"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Onglet {
@@ -41,10 +50,12 @@ pub enum Onglet {
     Export,
     Suivi,
     Reglages,
+    Tutoriel,
 }
 
 impl Onglet {
-    pub const TOUS: [Onglet; 5] = [Onglet::Ventes, Onglet::Import, Onglet::Export, Onglet::Suivi, Onglet::Reglages];
+    pub const TOUS: [Onglet; 6] =
+        [Onglet::Ventes, Onglet::Import, Onglet::Export, Onglet::Suivi, Onglet::Reglages, Onglet::Tutoriel];
 
     pub fn nom(self) -> &'static str {
         match self {
@@ -53,6 +64,7 @@ impl Onglet {
             Self::Export => "export",
             Self::Suivi => "suivi",
             Self::Reglages => "reglages",
+            Self::Tutoriel => "tutoriel",
         }
     }
 
@@ -63,19 +75,25 @@ impl Onglet {
             Self::Export => "Export",
             Self::Suivi => "Suivi",
             Self::Reglages => "Réglages",
+            Self::Tutoriel => "Tutoriel",
         }
     }
 
     /// Ce que l'onglet permet, pour les consignes du modèle.
     fn role(self) -> &'static str {
         match self {
-            Self::Ventes => "devis, commandes et factures clients en brouillon ; catalogue d'articles",
+            Self::Ventes => {
+                "devis, commandes et factures clients en brouillon ; « Gérer le catalogue » : nouvel article (créé désactivé), activer, désactiver"
+            }
             Self::Import => {
                 "créer en masse depuis un tableau Excel (factures, paiements de factures, articles, clients ; modèle généré, analyse, création tout ou rien)"
             }
-            Self::Export => "fichier Excel des clients, articles, devis, commandes, factures ou employés, avec filtres",
+            Self::Export => {
+                "fichier Excel des clients, articles, devis, commandes, factures ou employés, avec filtres ; grand livre d'un journal sur une période, au format d'import de Cegid Loop"
+            }
             Self::Suivi => "brouillons en attente, devis → commande → facture, factures en retard",
             Self::Reglages => "adresse de Dokos, clés API par profil, assistant IA, diagnostic",
+            Self::Tutoriel => "pas à pas illustré du circuit Dokos → Excel → Cegid Loop",
         }
     }
 
@@ -114,6 +132,47 @@ pub enum Message {
     },
 }
 
+/// Action proposée sous la réponse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Action {
+    /// Ouvrir le rapprochement des paiements (panneau de l'assistant).
+    Rapprochement,
+    /// Ouvrir l'aide (le guide, sans IA).
+    Aide,
+}
+
+impl Action {
+    pub fn nom(self) -> &'static str {
+        match self {
+            Self::Rapprochement => "rapprochement",
+            Self::Aide => "aide",
+        }
+    }
+}
+
+/// Formulaire simple pré-rempli directement, sans second appel à l'IA.
+/// Les valeurs sont vérifiées ici ; groupe, unité et journal Dokos sont
+/// cherchés par l'interface dans les listes déjà chargées, jamais créés.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Formulaire {
+    /// Onglet Import : choisir le cas (nom de [`CAS_IMPORT`]).
+    Import { cas: String },
+    /// Onglet Export, carte Grand livre.
+    GrandLivre { journal: Option<String>, du: Option<Date>, au: Option<Date>, journal_fichier: Option<JournalFichier> },
+    /// Ventes, « Gérer le catalogue », nouvel article.
+    Article { code: String, libelle: String, groupe: Option<String>, unite: Option<String> },
+}
+
+impl Formulaire {
+    pub fn onglet(&self) -> Onglet {
+        match self {
+            Self::Import { .. } => Onglet::Import,
+            Self::GrandLivre { .. } => Onglet::Export,
+            Self::Article { .. } => Onglet::Ventes,
+        }
+    }
+}
+
 /// Réponse vérifiée du chatbot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReponseChat {
@@ -122,8 +181,11 @@ pub struct ReponseChat {
     pub etapes: Vec<String>,
     /// Onglet où se fait la démarche.
     pub onglet: Option<Onglet>,
-    /// Demande reformulée à transmettre au pré-remplissage de `onglet`.
+    /// Demande reformulée à transmettre au pré-remplissage de `onglet` (Ventes, Export).
     pub pre_remplir: Option<String>,
+    /// Formulaire simple à pré-remplir tel quel.
+    pub formulaire: Option<Formulaire>,
+    pub action: Option<Action>,
     /// Fiches trouvées par une recherche dans Dokos, affichées sous la réponse.
     pub fiches: Vec<Fiche>,
     /// Les mêmes fiches en JSON, à renvoyer avec ce message dans l'historique.
@@ -139,7 +201,35 @@ struct Brut {
     etapes: Vec<String>,
     pre_remplir: Option<bool>,
     demande: Option<String>,
+    action: Option<String>,
+    import: Option<ImportBrut>,
+    grand_livre: Option<GrandLivreBrut>,
+    article: Option<ArticleBrut>,
     recherche: Option<RechercheBrute>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct ImportBrut {
+    cas: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct GrandLivreBrut {
+    journal: Option<String>,
+    du: Option<String>,
+    au: Option<String>,
+    journal_fichier: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct ArticleBrut {
+    code: Option<String>,
+    libelle: Option<String>,
+    groupe: Option<String>,
+    unite: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -152,10 +242,14 @@ struct RechercheBrute {
 
 const SCHEMA: &str = r#"{
   "reponse": "texte affiché à l'utilisateur",
-  "onglet": "ventes" | "import" | "export" | "suivi" | "reglages" | null,
+  "onglet": "ventes" | "import" | "export" | "suivi" | "reglages" | "tutoriel" | null,
   "etapes": ["étape courte de la procédure dans l'appli"],
+  "action": "rapprochement" | "aide" | null,
   "pre_remplir": true | false,
-  "demande": "demande complète et autonome à pré-remplir" | null,
+  "demande": "demande complète et autonome à pré-remplir (devis, commande, facture, export)" | null,
+  "import": {"cas": "factures" | "paiements" | "articles" | "clients"} | null,
+  "grand_livre": {"journal": "nom du journal dans Dokos" | null, "du": "AAAA-MM-JJ" | null, "au": "AAAA-MM-JJ" | null, "journal_fichier": "VEN" | "REC" | null} | null,
+  "article": {"code": "code de l'article", "libelle": "libellé", "groupe": "groupe d'articles" | null, "unite": "unité" | null} | null,
   "recherche": {"type": "client" | "article", "texte": "nom, code, e-mail ou téléphone cherché"} | null
 }"#;
 
@@ -176,9 +270,15 @@ fn consignes(aujourdhui: Date, courant: Option<Onglet>) -> String {
     let ici = courant.map_or("aucun".to_owned(), |o| format!("{} ({})", o.nom(), o.libelle()));
     format!(
         "Tu es l'assistant de « Dokos Asso », une application de bureau qui prépare des documents dans \
-Dokos, le logiciel de gestion de l'utilisateur. Tu qualifies sa demande, tu lui indiques l'onglet où la faire \
-et tu expliques la procédure.\n\
+Dokos, le logiciel de gestion de l'utilisateur. Tu as deux rôles :\n\
+1. Guide : expliquer le fonctionnement de l'application (à quoi sert chaque onglet, le circuit Dokos → Excel → \
+Cegid Loop, les étapes d'une démarche, ce qui est créé dans Dokos et dans quel état), d'après le guide ci-dessous.\n\
+2. Pré-remplissage : qualifier la demande, indiquer l'onglet où la faire et, quand elle est assez complète, \
+proposer d'en remplir le formulaire.\n\
 Onglets de l'application :\n{onglets}\n\
+Le panneau de l'assistant a aussi un mode Aide (le guide, consultable sans IA) et un mode Rapprochement \
+(extrait de compte + factures à régler + suivi facultatif → fichier d'import des paiements, à relire puis \
+importer dans Import › Paiements).\n\
 Règles :\n\
 - Réponds uniquement par un objet JSON conforme au schéma ci-dessous, sans aucun texte autour.\n\
 - \"reponse\" : en français, en vouvoyant, cinq phrases au plus, sans mise en forme (ni astérisques, ni dièses).\n\
@@ -189,7 +289,15 @@ dates, quantités…).\n\
 faire ; sinon [].\n\
 - \"pre_remplir\" : true seulement si l'onglet permet le pré-remplissage et que la conversation donne l'essentiel \
 (par exemple le client et les articles d'un devis). \"demande\" reprend alors, en une ou deux phrases autonomes, \
-toutes les informations données dans la conversation, sans rien ajouter.\n\
+toutes les informations données dans la conversation, sans rien ajouter. Ce chemin sert aux devis, commandes, \
+factures (onglet ventes) et aux exports de listes (onglet export).\n\
+- Formulaires simples, remplis tels quels (laisse \"pre_remplir\" à false) : \"import\" pour ouvrir l'import \
+d'un cas ; \"grand_livre\" pour préparer un grand livre (dates au format AAAA-MM-JJ, \"VEN\" pour un journal de \
+ventes, \"REC\" pour des règlements) ; \"article\" pour un nouvel article du catalogue (code et libellé \
+obligatoires). N'en remplis qu'un, seulement avec ce que l'utilisateur a dit, et mets null aux autres.\n\
+- \"action\" : \"rapprochement\" quand l'utilisateur veut rapprocher des virements ou un extrait de compte avec \
+des factures, ou préparer un fichier de paiements à partir d'un relevé ; \"aide\" pour l'inviter à lire le guide \
+complet ; sinon null.\n\
 - Pour une question sur un client ou un article précis (existe-t-il, coordonnées, adresse, prix, description…), \
 demande une recherche dans Dokos avec \"recherche\" et laisse \"reponse\" vide : tu recevras les fiches trouvées, \
 puis tu répondras. Une seule recherche par message.\n\
@@ -343,10 +451,36 @@ pub fn discuter<I: Transport>(
     let etapes: Vec<String> =
         brut.etapes.iter().map(|e| nettoyer(e, ETAPE_MAX)).filter(|e| !e.is_empty()).take(ETAPES_MAX).collect();
     let demande = brut.demande.as_deref().map(|d| nettoyer(d, TEXTE_MAX)).filter(|d| !d.is_empty() && d != "null");
-    let pre_remplir = match (brut.pre_remplir.unwrap_or(false), onglet, demande) {
+    let mut pre_remplir = match (brut.pre_remplir.unwrap_or(false), onglet, demande) {
         (true, Some(o), Some(d)) if o.pre_remplissable() => Some(d),
         _ => None,
     };
+    let action = match brut.action.as_deref().map(str::trim).filter(|a| !a.is_empty() && *a != "null") {
+        Some(a) if a.eq_ignore_ascii_case("rapprochement") => Some(Action::Rapprochement),
+        Some(a) if a.eq_ignore_ascii_case("aide") => Some(Action::Aide),
+        Some(a) => {
+            avertissements.push(format!("action « {a} » inconnue dans la réponse de l'IA : ignorée"));
+            None
+        }
+        None => None,
+    };
+    let formulaires: Vec<Formulaire> = [
+        brut.import.map(|i| formulaire_import(&i, &mut avertissements)),
+        brut.grand_livre.map(|g| formulaire_grand_livre(g, &mut avertissements)),
+        brut.article.map(|a| formulaire_article(a, &mut avertissements)),
+    ]
+    .into_iter()
+    .flatten()
+    .flatten()
+    .collect();
+    if formulaires.len() > 1 {
+        avertissements.push("plusieurs formulaires proposés par l'IA : seul le premier est gardé".to_owned());
+    }
+    let formulaire = formulaires.into_iter().next();
+    let onglet = formulaire.as_ref().map(Formulaire::onglet).or(onglet);
+    if formulaire.is_some() {
+        pre_remplir = None;
+    }
     let mut texte = nettoyer(&brut.reponse, REPONSE_MAX);
     if texte.is_empty() {
         texte = match (onglet, fiches.len()) {
@@ -357,7 +491,64 @@ pub fn discuter<I: Transport>(
             (None, _) => "Pouvez-vous préciser ce que vous voulez faire ?".to_owned(),
         };
     }
-    Ok(ReponseChat { texte, etapes, onglet, pre_remplir, fiches, donnees, avertissements })
+    Ok(ReponseChat { texte, etapes, onglet, pre_remplir, formulaire, action, fiches, donnees, avertissements })
+}
+
+/// Valeur courte, nettoyée ; vide ou « null » : rien.
+fn valeur(texte: Option<String>) -> Option<String> {
+    texte.map(|t| nettoyer(&t, VALEUR_MAX)).filter(|t| !t.is_empty() && !t.eq_ignore_ascii_case("null"))
+}
+
+fn formulaire_import(brut: &ImportBrut, avertissements: &mut Vec<String>) -> Option<Formulaire> {
+    let cas = brut.cas.trim().to_lowercase();
+    if CAS_IMPORT.contains(&cas.as_str()) {
+        Some(Formulaire::Import { cas })
+    } else {
+        avertissements.push(format!("cas d'import « {} » inconnu : ignoré", nettoyer(&brut.cas, VALEUR_MAX)));
+        None
+    }
+}
+
+fn formulaire_grand_livre(brut: GrandLivreBrut, avertissements: &mut Vec<String>) -> Option<Formulaire> {
+    let mut date = |texte: Option<String>, libelle: &str| {
+        let texte = valeur(texte)?;
+        match texte.parse::<Date>() {
+            Ok(d) => Some(d),
+            Err(_) => {
+                avertissements.push(format!("date {libelle} « {texte} » invalide : ignorée"));
+                None
+            }
+        }
+    };
+    let du = date(brut.du, "de début");
+    let mut au = date(brut.au, "de fin");
+    if let (Some(d), Some(a)) = (du, au)
+        && a < d
+    {
+        avertissements.push("date de fin avant la date de début : ignorée".to_owned());
+        au = None;
+    }
+    let journal_fichier = match valeur(brut.journal_fichier).map(|j| j.parse::<JournalFichier>()) {
+        Some(Ok(j)) => Some(j),
+        Some(Err(e)) => {
+            avertissements.push(format!("{e} : ignoré"));
+            None
+        }
+        None => None,
+    };
+    Some(Formulaire::GrandLivre { journal: valeur(brut.journal), du, au, journal_fichier })
+}
+
+fn formulaire_article(brut: ArticleBrut, avertissements: &mut Vec<String>) -> Option<Formulaire> {
+    let (Some(code), Some(libelle)) = (valeur(brut.code), valeur(brut.libelle)) else {
+        avertissements.push("nouvel article sans code ou sans libellé : non pré-rempli".to_owned());
+        return None;
+    };
+    if code.contains(['/', '%', '<', '>']) {
+        avertissements.push(format!("code d'article « {code} » invalide (sans / % < >) : non pré-rempli"));
+        return None;
+    }
+    Some(Formulaire::Article { code, libelle, groupe: valeur(brut.groupe), unite: valeur(brut.unite) })
 }
 
 #[cfg(test)]
@@ -500,6 +691,72 @@ mod tests {
         assert!("formulaires".parse::<Onglet>().is_err(), "onglet retiré");
         assert!("Comptabilité".parse::<Onglet>().is_err());
         assert!(Onglet::Export.pre_remplissable() && !Onglet::Import.pre_remplissable());
+        assert_eq!("tutoriel".parse::<Onglet>(), Ok(Onglet::Tutoriel));
+    }
+
+    #[test]
+    fn formulaires_verifies() {
+        let faux = FauxTransport::new();
+        faux.repondre_json(
+            200,
+            &reponse_ia(
+                r#"{"reponse": "J'ouvre l'import des paiements.", "onglet": "ventes", "pre_remplir": true,
+                    "demande": "paiements", "import": {"cas": "Paiements"}, "action": "rapprochement"}"#,
+            ),
+        );
+        faux.repondre_json(
+            200,
+            &reponse_ia(
+                r#"{"reponse": "Je prépare le grand livre.", "grand_livre": {"journal": "Ventes", "du": "2026-10-01",
+                    "au": "2026-09-30", "journal_fichier": "ACH"}, "article": {"code": "REPAS", "libelle": "Repas"}}"#,
+            ),
+        );
+        faux.repondre_json(
+            200,
+            &reponse_ia(
+                r#"{"reponse": "Voici.", "article": {"code": "REPAS/ENFANT", "libelle": "Repas"}, "import": {"cas": "contrats"},
+                    "action": "tout faire"}"#,
+            ),
+        );
+        faux.repondre_json(
+            200,
+            &reponse_ia(
+                r#"{"reponse": "Voici.", "article": {"code": "GOUTER", "libelle": "Goûter", "unite": "null"}}"#,
+            ),
+        );
+        let ia = OpenWebUi::new(&faux, "m");
+
+        let r = discuter(&ia, &[], &[u("je veux rapprocher mes virements")], None, jour(), sans_recherche)
+            .expect("réponse");
+        assert_eq!(r.formulaire, Some(Formulaire::Import { cas: "paiements".into() }));
+        assert_eq!((r.onglet, r.pre_remplir, r.action), (Some(Onglet::Import), None, Some(Action::Rapprochement)));
+
+        let r = discuter(&ia, &[], &[u("grand livre d'octobre")], None, jour(), sans_recherche).expect("réponse");
+        assert_eq!(
+            r.formulaire,
+            Some(Formulaire::GrandLivre {
+                journal: Some("Ventes".into()),
+                du: "2026-10-01".parse().ok(),
+                au: None,
+                journal_fichier: None
+            })
+        );
+        assert_eq!(r.onglet, Some(Onglet::Export));
+        assert_eq!(r.avertissements.len(), 3, "{:?}", r.avertissements);
+
+        let r = discuter(&ia, &[], &[u("article")], None, jour(), sans_recherche).expect("réponse");
+        assert_eq!((r.formulaire, r.action), (None, None));
+        assert_eq!(r.avertissements.len(), 3, "{:?}", r.avertissements);
+
+        let r = discuter(&ia, &[], &[u("article goûter")], None, jour(), sans_recherche).expect("réponse");
+        assert_eq!(
+            r.formulaire,
+            Some(Formulaire::Article { code: "GOUTER".into(), libelle: "Goûter".into(), groupe: None, unite: None })
+        );
+        assert_eq!(r.onglet, Some(Onglet::Ventes));
+
+        let systeme = envoyes(&faux)[0]["content"].as_str().unwrap_or_default().to_owned();
+        assert!(systeme.contains("1. Guide") && systeme.contains("\"rapprochement\""));
     }
 
     fn fiche_mairie() -> Fiche {

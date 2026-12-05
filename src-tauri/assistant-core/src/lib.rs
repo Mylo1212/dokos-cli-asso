@@ -14,6 +14,7 @@ pub mod commun;
 pub mod conversation;
 pub mod listes;
 pub mod owui;
+pub mod rapprochement;
 pub mod ventes;
 
 pub use commun::Choix;

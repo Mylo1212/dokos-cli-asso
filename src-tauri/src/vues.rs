@@ -539,9 +539,109 @@ pub struct ReponseChatVue {
     pub libelle_onglet: Option<String>,
     /// Demande reformulée à pré-remplir dans `onglet`.
     pub pre_remplir: Option<String>,
+    /// Formulaire simple à remplir tel quel (import, grand livre, nouvel article).
+    pub formulaire: Option<FormulaireVue>,
+    /// `rapprochement` ou `aide` : bouton proposé sous la réponse.
+    pub action: Option<String>,
     pub fiches: Vec<FicheVue>,
     /// Fiches en JSON, à renvoyer avec ce message dans l'historique.
     pub donnees: Option<String>,
+    pub avertissements: Vec<String>,
+}
+
+/// Formulaire pré-rempli par l'assistant. `genre` : `import`, `grandLivre` ou `article`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FormulaireVue {
+    pub genre: String,
+    /// Import : nom du cas.
+    pub cas: Option<String>,
+    /// Grand livre : nom du journal Dokos (à retrouver dans la liste), dates `AAAA-MM-JJ`, `VEN` ou `REC`.
+    pub journal: Option<String>,
+    pub du: Option<String>,
+    pub au: Option<String>,
+    pub journal_fichier: Option<String>,
+    /// Nouvel article.
+    pub code: Option<String>,
+    pub libelle: Option<String>,
+    pub groupe: Option<String>,
+    pub unite: Option<String>,
+}
+
+// --- Rapprochement des paiements ----------------------------------------------------
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DemandeRapprochement {
+    /// Extrait de compte (PDF, Excel ou CSV).
+    pub releve: String,
+    /// Factures à rapprocher (export de Dokos) ; aucun : toutes les factures à régler.
+    #[serde(default)]
+    pub factures: Option<String>,
+    /// Suivi de scolarité, facultatif.
+    #[serde(default)]
+    pub suivi: Option<String>,
+    /// Mois réglé (1 à 12) ; aucun : celui de la plupart des factures.
+    #[serde(default)]
+    pub mois: Option<u8>,
+    pub mode_de_paiement: String,
+    pub inclure_a_verifier: bool,
+    /// Demander le second avis de l'IA sur les cas à vérifier.
+    pub ia: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BilanRapprochementVue {
+    pub surs: usize,
+    pub a_verifier: usize,
+    pub non_rapproches: usize,
+    pub autre_mois: usize,
+    pub ignores: usize,
+    pub factures: usize,
+    pub factures_reglees: usize,
+    pub factures_a_verifier: usize,
+    pub factures_partielles: usize,
+    pub factures_sans_paiement: usize,
+    pub montant_affecte: f64,
+    /// Lignes écrites dans l'onglet Données du fichier.
+    pub lignes_import: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AvisIaVue {
+    pub piece: Option<String>,
+    pub montant: Option<f64>,
+    pub explication: String,
+    pub accord: bool,
+}
+
+/// Facture restée à vérifier ou non réglée.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FactureRapprocheeVue {
+    pub id: String,
+    pub client: String,
+    pub reste_du: f64,
+    /// `a_verifier`, `partielle`, `sans_paiement` ou `reglee`.
+    pub statut: String,
+    pub libelle_statut: String,
+    pub affecte: f64,
+    pub pieces: Vec<String>,
+    pub problemes: Vec<String>,
+    pub avis: Option<AvisIaVue>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResultatRapprochementVue {
+    pub fichier: String,
+    pub mois: Option<u8>,
+    pub avec_suivi: bool,
+    pub bilan: BilanRapprochementVue,
+    /// Factures à vérifier d'abord, puis réglées en partie, puis sans paiement.
+    pub factures: Vec<FactureRapprocheeVue>,
     pub avertissements: Vec<String>,
 }
 

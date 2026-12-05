@@ -23,6 +23,7 @@ pub mod export;
 pub mod lecture;
 pub mod modele;
 pub mod rapport;
+pub mod rapprochement;
 pub mod referentiel;
 
 use std::fmt;
