@@ -19,6 +19,9 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ### Corrigé
 
+- **Grand livre** : l'auxiliaire `ERP` est posé sur **tout** compte clients,
+  c'est-à-dire tout compte dont le numéro commence par 411 (`411`, `4110`,
+  `411000`, `41100000`…), et plus seulement sur le compte numéroté exactement 411.
 - **« Dokos injoignable : error sending request »** : le message donne
   maintenant la vraie cause (certificat refusé, nom de domaine introuvable,
   connexion coupée par le serveur, délai dépassé…), au lieu de la seule

@@ -15,7 +15,7 @@
 //! | DATE | date de comptabilisation |
 //! | JOURNAL | [`JournalFichier`] (`VEN` ou `REC`, au choix), quel que soit le journal lu |
 //! | GENERAL | chiffres en tête du compte (`411 - Clients - SLA` → 411) |
-//! | AUXILIAIRE | [`AUXILIAIRE_CLIENTS`] si le compte est exactement [`COMPTE_CLIENTS`] |
+//! | AUXILIAIRE | [`AUXILIAIRE_CLIENTS`] sur tout compte dont le numéro commence par [`COMPTE_CLIENTS`] |
 //! | DEBIT, CREDIT | montants (0 si vide) |
 //! | LIBELLE | tiers |
 //! | REFINTERNE | numéro de la pièce (document de référence) |
@@ -87,8 +87,9 @@ impl std::str::FromStr for JournalFichier {
             .ok_or_else(|| format!("journal du fichier « {texte} » inconnu (attendu : VEN ou REC)"))
     }
 }
-/// Code du compte clients, seul à porter un auxiliaire.
-pub const COMPTE_CLIENTS: u64 = 411;
+/// Racine des comptes clients, seuls à porter un auxiliaire : 411, 4110,
+/// 411000, 41100000… tous les comptes dont le numéro commence par 411.
+pub const COMPTE_CLIENTS: &str = "411";
 /// Valeur de la colonne AUXILIAIRE des lignes du compte clients.
 pub const AUXILIAIRE_CLIENTS: &str = "ERP";
 /// Types de compte dont les valeurs sont présentées nettes (un seul côté par écriture).
@@ -159,7 +160,7 @@ struct Compte {
 pub struct LigneGrandLivre {
     pub date: Date,
     pub general: u64,
-    /// Vide, sauf sur le compte clients.
+    /// `ERP` sur tout compte clients (411…), vide ailleurs.
     pub auxiliaire: &'static str,
     pub debit: f64,
     pub credit: f64,
@@ -175,6 +176,11 @@ pub struct GrandLivre {
     pub ecartees: Vec<String>,
     pub total_debit: f64,
     pub total_credit: f64,
+}
+
+/// Vrai pour un compte clients : numéro commençant par 411, quelle que soit sa longueur.
+pub fn est_compte_clients(general: u64) -> bool {
+    general.to_string().starts_with(COMPTE_CLIENTS)
 }
 
 /// Chiffres en tête d'un compte (« 411 - Clients - SLA » → 411) ; `None` s'il n'y en a pas.
@@ -224,7 +230,7 @@ fn transformer(ecritures: &[Ecriture], comptes: &[Compte]) -> GrandLivre {
         lignes.push(LigneGrandLivre {
             date,
             general,
-            auxiliaire: if general == COMPTE_CLIENTS { AUXILIAIRE_CLIENTS } else { "" },
+            auxiliaire: if est_compte_clients(general) { AUXILIAIRE_CLIENTS } else { "" },
             debit,
             credit,
             libelle: e.party.trim().to_owned(),
@@ -342,13 +348,18 @@ mod tests {
     }
 
     #[test]
-    fn auxiliaire_seulement_sur_le_compte_411_exact() {
+    fn auxiliaire_sur_tous_les_comptes_411() {
         let ecritures = [
+            ecriture("2026-10-01", "411 - Clients - SLA", 1.0, 0.0, "", "P"),
             ecriture("2026-10-01", "4110 - Clients douteux - SLA", 1.0, 0.0, "", "P"),
+            ecriture("2026-10-01", "41100000 - Clients - SLA", 1.0, 0.0, "", "P"),
             ecriture("2026-10-01", "4191 - Avances - SLA", 0.0, 1.0, "", "P"),
+            ecriture("2026-10-01", "41 - Tiers - SLA", 0.0, 1.0, "", "P"),
+            ecriture("2026-10-01", "51132000 - Banque - SLA", 0.0, 1.0, "", "P"),
         ];
         let gl = transformer(&ecritures, &[]);
-        assert!(gl.lignes.iter().all(|l| l.auxiliaire.is_empty()));
+        let auxiliaires: Vec<&str> = gl.lignes.iter().map(|l| l.auxiliaire).collect();
+        assert_eq!(auxiliaires, ["ERP", "ERP", "ERP", "", "", ""]);
     }
 
     #[test]

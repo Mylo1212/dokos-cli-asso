@@ -222,7 +222,7 @@ feuille, une ligne par écriture, et les colonnes :
 | DATE | date de comptabilisation (`jj/mm/aaaa`) |
 | JOURNAL | `VEN` ou `REC`, au choix, quel que soit le journal de Dokos exporté |
 | GENERAL | chiffres en tête du compte (`411 - Clients - SLA` → 411) |
-| AUXILIAIRE | `ERP` sur le compte 411, vide ailleurs |
+| AUXILIAIRE | `ERP` sur tout compte clients (numéro commençant par 411 : 411, 4110, 41100000…), vide ailleurs |
 | DEBIT, CREDIT | montants (0 si vide) |
 | LIBELLE | tiers |
 | REFINTERNE | numéro de la pièce (document de référence) |
