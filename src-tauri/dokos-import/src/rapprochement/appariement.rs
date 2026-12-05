@@ -349,15 +349,22 @@ impl Rapprochement {
         let mut resultat_suivi = None;
         match (&suivi, mois) {
             (Some(s), Some(mois)) if !s.familles.is_empty() => {
-                let libres: Vec<f64> =
-                    (0..disponibles.len()).map(|m| if etat.actives[m] { disponibles[m].montant } else { 0.0 }).collect();
+                let libres: Vec<f64> = (0..disponibles.len())
+                    .map(|m| if etat.actives[m] { disponibles[m].montant } else { 0.0 })
+                    .collect();
                 let encaissements: Vec<bool> = (0..disponibles.len())
                     .map(|m| etat.actives[m] || etat.lignes[m].statut == Statut::DejaSaisi)
                     .collect();
-                let e = scolarite::Encaissements { mouvements: &mouvements, disponibles: &libres, encaissements: &encaissements };
+                let e = scolarite::Encaissements {
+                    mouvements: &mouvements,
+                    disponibles: &libres,
+                    encaissements: &encaissements,
+                };
                 let r = scolarite::rapprocher(&e, &factures, &s.familles, mois, s.derniere_date);
                 etat.suivre(&r, s, mois);
                 etat.hors_suivi = true;
+                etat.familles_m = r.familles_mouvements.clone();
+                etat.familles_f = r.familles_factures.iter().map(|f| f.map(|(fi, _)| fi)).collect();
                 resultat_suivi = Some(r);
             }
             (Some(_), None) => etat
@@ -578,8 +585,9 @@ impl Rapprochement {
     fn candidats(&self, f: usize) -> (&'static str, Vec<usize>) {
         match self.famille_de_facture(f) {
             Some(fi) if self.suivi.is_some() => {
-                let de_la_famille =
-                    (0..self.mouvements.len()).filter(|&m| self.familles_mouvements.get(m) == Some(&Some(fi))).collect();
+                let de_la_famille = (0..self.mouvements.len())
+                    .filter(|&m| self.familles_mouvements.get(m) == Some(&Some(fi)))
+                    .collect();
                 ("Virements reçus de cette famille (l'un ou l'autre parent)", de_la_famille)
             }
             _ => {
@@ -601,9 +609,8 @@ impl Rapprochement {
     /// La ligne `m` peut concerner la facture `f` : même famille du suivi,
     /// nom du client dans le libellé, ou payeur qui l'a déjà réglé.
     fn lie(&self, m: usize, f: usize) -> bool {
-        let meme_famille = self
-            .famille_de_facture(f)
-            .is_some_and(|fi| self.familles_mouvements.get(m).copied().flatten() == Some(fi));
+        let meme_famille =
+            self.famille_de_facture(f).is_some_and(|fi| self.familles_mouvements.get(m).copied().flatten() == Some(fi));
         meme_famille
             || mots_retrouves(&mots(&self.factures[f].nom_client), &mots(&self.mouvements[m].libelle)) > 0
             || self.payeur_connu(m, f).is_some()
@@ -688,7 +695,12 @@ impl Rapprochement {
         if self.lignes[m].statut == Statut::DejaSaisi {
             return Err(format!("pièce {piece} déjà entièrement enregistrée dans Dokos"));
         }
-        if !self.lie(m, f) {
+        let autre_famille = match (self.familles_mouvements.get(m).copied().flatten(), self.famille_de_facture(f)) {
+            (Some(a), Some(b)) => a != b,
+            (Some(_), None) => true,
+            _ => false,
+        };
+        if autre_famille || !self.lie(m, f) {
             return Err(format!("pièce {piece} sans lien avec ce client ni sa famille"));
         }
         let montant = montant.filter(|v| *v > TOLERANCE).ok_or_else(|| "montant absent".to_owned())?;
@@ -698,7 +710,11 @@ impl Rapprochement {
         }
         let libre = self.restant(m) + self.part(m, f);
         if montant > libre + TOLERANCE {
-            return Err(format!("{} dépasse ce qui reste disponible sur la pièce {piece} ({})", euros(montant), euros(libre)));
+            return Err(format!(
+                "{} dépasse ce qui reste disponible sur la pièce {piece} ({})",
+                euros(montant),
+                euros(libre)
+            ));
         }
         Ok((m, montant))
     }
@@ -755,6 +771,10 @@ struct Etat<'a> {
     exacts: Vec<(usize, usize)>,
     /// Le suivi est passé : ce que propose le moteur par nom et montant est à vérifier.
     hors_suivi: bool,
+    /// Famille du suivi de chaque ligne et de chaque facture (vide sans suivi) :
+    /// une ligne d'une famille ne règle jamais la facture d'une autre.
+    familles_m: Vec<Option<usize>>,
+    familles_f: Vec<Option<usize>>,
     sens: Sens,
     avertissements: Vec<String>,
 }
@@ -770,6 +790,8 @@ impl<'a> Etat<'a> {
             touchee: vec![false; c.factures.len()],
             exacts: Vec::new(),
             hors_suivi: false,
+            familles_m: Vec::new(),
+            familles_f: Vec::new(),
             sens: Sens::Inconnu,
             avertissements: Vec::new(),
         }
@@ -777,6 +799,16 @@ impl<'a> Etat<'a> {
 
     fn libre(&self, m: usize) -> bool {
         self.actives[m] && !self.reservees[m] && self.lignes[m].affectations.is_empty()
+    }
+
+    /// La ligne `m` peut régler la facture `f` : sa famille du suivi, si elle
+    /// en a une, est celle de la facture (le prénom « Julie » d'une autre
+    /// famille ne suffit jamais).
+    fn compatible(&self, m: usize, f: usize) -> bool {
+        match self.familles_m.get(m).copied().flatten() {
+            Some(fi) => self.familles_f.get(f).copied().flatten() == Some(fi),
+            None => true,
+        }
     }
 
     fn affecter(&mut self, m: usize, f: usize, montant: f64) {
@@ -1020,7 +1052,7 @@ impl<'a> Etat<'a> {
         let c = self.c;
         let mut candidats = Vec::new();
         for m in (0..c.mouvements.len()).filter(|&m| self.libre(m)) {
-            for f in (0..c.factures.len()).filter(|&f| !self.touchee[f] && c.egaux(m, f)) {
+            for f in (0..c.factures.len()).filter(|&f| !self.touchee[f] && c.egaux(m, f) && self.compatible(m, f)) {
                 let nom = c.nom(m, f);
                 if nom == 0 {
                     continue;
@@ -1048,7 +1080,7 @@ impl<'a> Etat<'a> {
             }
             let montant = c.mouvements[m].montant;
             let mut candidats: Vec<(usize, usize)> = (0..c.factures.len())
-                .filter(|&f| !self.touchee[f] && c.factures[f].reste_du < montant - TOLERANCE)
+                .filter(|&f| !self.touchee[f] && c.factures[f].reste_du < montant - TOLERANCE && self.compatible(m, f))
                 .map(|f| (f, c.nom(m, f)))
                 .filter(|&(_, nom)| nom > 0)
                 .collect();
@@ -1084,7 +1116,7 @@ impl<'a> Etat<'a> {
         let libres_avant: Vec<bool> = (0..c.mouvements.len()).map(|m| self.libre(m)).collect();
         let mut candidats = Vec::new();
         for m in (0..c.mouvements.len()).filter(|&m| libres_avant[m]) {
-            for f in (0..c.factures.len()).filter(|&f| !self.touchee[f]) {
+            for f in (0..c.factures.len()).filter(|&f| !self.touchee[f] && self.compatible(m, f)) {
                 let anterieure = c.factures[f].date.is_some_and(|d| d <= c.mouvements[m].date);
                 let limite = if anterieure { ECART_ANTERIEUR_MAX } else { ECART_JOURS_MAX };
                 if !c.meme_mois(m, f) && c.ecart(m, f) > limite {
@@ -1145,9 +1177,16 @@ impl<'a> Etat<'a> {
         let restantes: Vec<usize> = (0..c.factures.len()).filter(|&f| !self.touchee[f]).collect();
         let mut paires = Vec::new();
         for &f in &restantes {
-            let pour_f: Vec<usize> = libres.iter().copied().filter(|&m| c.egaux(m, f) && c.meme_mois(m, f)).collect();
+            let pour_f: Vec<usize> = libres
+                .iter()
+                .copied()
+                .filter(|&m| c.egaux(m, f) && c.meme_mois(m, f) && self.compatible(m, f))
+                .collect();
             if let [m] = pour_f.as_slice() {
-                let pour_m = restantes.iter().filter(|&&g| c.egaux(*m, g) && c.meme_mois(*m, g)).count();
+                let pour_m = restantes
+                    .iter()
+                    .filter(|&&g| c.egaux(*m, g) && c.meme_mois(*m, g) && self.compatible(*m, g))
+                    .count();
                 if pour_m == 1 {
                     paires.push((*m, f));
                 }
@@ -1406,15 +1445,26 @@ mod tests {
 
     /// Suivi tenu jusqu'au 18/11 ; virements de fin novembre, payés par l'un ou l'autre parent.
     fn apres_le_suivi() -> Rapprochement {
-        let parent = |prenom: &str, nom: &str, part: Option<f64>| Parent { prenom: prenom.into(), nom: nom.into(), part };
-        let famille = |ligne, enfants: &str, parents| Famille { ligne, enfants: enfants.into(), parents, montants: vec![] };
-        let mut gaia = famille(2, "Gaia", vec![parent("Dorota", "WALCZAK", Some(154.0)), parent("David", "LEREBOURS", None)]);
+        let parent =
+            |prenom: &str, nom: &str, part: Option<f64>| Parent { prenom: prenom.into(), nom: nom.into(), part };
+        let famille =
+            |ligne, enfants: &str, parents| Famille { ligne, enfants: enfants.into(), parents, montants: vec![] };
+        let mut gaia =
+            famille(2, "Gaia", vec![parent("Dorota", "WALCZAK", Some(154.0)), parent("David", "LEREBOURS", None)]);
         gaia.montants.push(MontantSuivi { parent: 0, mois: 9, montant: 154.0, date: jour("2026-11-18") });
         let suivi = Suivi {
             familles: vec![
-                famille(4, "Mélanie", vec![parent("Sonia", "IMBERT", Some(65.0)), parent("Jean-Philippe", "SAUZIER", Some(69.0))]),
+                famille(
+                    4,
+                    "Mélanie",
+                    vec![parent("Sonia", "IMBERT", Some(65.0)), parent("Jean-Philippe", "SAUZIER", Some(69.0))],
+                ),
                 gaia,
-                famille(6, "Alma", vec![parent("Aurélia", "GAULTIER", Some(59.0)), parent("Khwezi", "STRYDOM", Some(59.0))]),
+                famille(
+                    6,
+                    "Alma",
+                    vec![parent("Aurélia", "GAULTIER", Some(59.0)), parent("Khwezi", "STRYDOM", Some(59.0))],
+                ),
             ],
             derniere_date: Some(jour("2026-11-18")),
             ..Suivi::default()
@@ -1453,7 +1503,9 @@ mod tests {
         assert!(raisons.contains("134,00 € non affecté(s) (avance ?)"), "{raisons}");
         assert!(raisons.contains("WAL-9 : payé par l'autre parent"), "{raisons}");
         assert!(!raisons.contains("absent du suivi"), "postérieur au suivi : {raisons}");
-        assert!(r.lignes[0].suivi.as_deref().is_some_and(|t| t.contains("postérieur au suivi, tenu jusqu'au 18/11/2026")));
+        assert!(
+            r.lignes[0].suivi.as_deref().is_some_and(|t| t.contains("postérieur au suivi, tenu jusqu'au 18/11/2026"))
+        );
         // Octobre et novembre du même parent, somme exacte.
         assert_eq!(factures_de(&r, 1), ["STR-10", "STR-11"]);
         // Un parent paie pour les deux : sûr, puisqu'il règle aussi sa propre facture.
@@ -1475,11 +1527,18 @@ mod tests {
         // Pièce d'une autre famille : refusé.
         r.noter_avis(imbert, Some("594"), Some(59.0), "autre famille");
         assert!(!r.appliquer_avis(imbert));
-        assert_eq!(r.avis[imbert].as_ref().and_then(|a| a.refus.as_deref()), Some("pièce 594 sans lien avec ce client ni sa famille"));
+        assert_eq!(
+            r.avis[imbert].as_ref().and_then(|a| a.refus.as_deref()),
+            Some("pièce 594 sans lien avec ce client ni sa famille")
+        );
         // Plus que le reste dû : refusé.
         r.noter_avis(imbert, Some("610"), Some(80.0), "trop");
         assert!(!r.appliquer_avis(imbert));
-        assert!(r.avis[imbert].as_ref().is_some_and(|a| a.refus.as_deref().is_some_and(|t| t.contains("dépasse le reste dû"))));
+        assert!(
+            r.avis[imbert]
+                .as_ref()
+                .is_some_and(|a| a.refus.as_deref().is_some_and(|t| t.contains("dépasse le reste dû")))
+        );
         // Montant corrigé : appliqué, la ligne passe à vérifier.
         r.noter_avis(imbert, Some("610"), Some(60.0), "5 € déjà réglés en espèces");
         assert!(r.appliquer_avis(imbert));
@@ -1497,6 +1556,41 @@ mod tests {
         assert_eq!(r.bilan().modifiees_par_ia, 2);
         // Facture sans paiement avec un virement lié encore disponible (l'avance) : soumise à l'IA.
         assert!(r.factures_pour_ia().contains(&wal_11));
+    }
+
+    #[test]
+    fn jamais_la_facture_d_une_autre_famille() {
+        // Le libellé est celui de la famille de Mia, qui n'a rien à régler : le prénom « Julie »
+        // ne suffit pas à le donner à la famille d'Ada.
+        let parent = |prenom: &str, nom: &str| Parent { prenom: prenom.into(), nom: nom.into(), part: None };
+        let suivi = Suivi {
+            familles: vec![
+                Famille {
+                    ligne: 2,
+                    enfants: "Mia".into(),
+                    parents: vec![parent("Julie", "MEYNIAL"), parent("Mathieu", "VEDEL")],
+                    montants: vec![],
+                },
+                Famille {
+                    ligne: 4,
+                    enfants: "Ada".into(),
+                    parents: vec![parent("Julie", "RODRIGUEZ MALTI")],
+                    montants: vec![],
+                },
+            ],
+            derniere_date: Some(jour("2026-11-18")),
+            ..Suivi::default()
+        };
+        let mouvements = vec![virement(191, "2026-11-23", "VIR INST MEYNIAL JULIE VEDEL MA", 138.0)];
+        let factures = vec![facture("ADA-10", "Julie Rodriguez Malti", 142.0)];
+        let r = Rapprochement::calculer(mouvements, factures, Some(suivi), Some(11));
+        assert_eq!(statuts(&r), [Statut::NonRapproche]);
+        assert_eq!(r.statut_facture(0), StatutFacture::SansPaiement);
+        // L'IA ne peut pas non plus le lui donner.
+        let mut r = r;
+        r.noter_avis(0, Some("591"), Some(138.0), "même prénom");
+        assert!(!r.appliquer_avis(0));
+        assert!(r.avis[0].as_ref().is_some_and(|a| a.refus.is_some()));
     }
 
     fn deja(id: &str, date: &str, montant: f64, client: &str, reference: &str) -> PaiementExistant {

@@ -20,6 +20,8 @@ use crate::vues::*;
 pub const DOSSIER_RAPPROCHEMENTS: &str = "rapprochements";
 /// Factures soumises à l'IA (corrections), au plus.
 const AVIS_IA_MAX: usize = 30;
+/// Échecs de suite de l'IA après lesquels on n'insiste plus.
+const ECHECS_IA_MAX: usize = 2;
 
 fn chemin(texte: &Option<String>) -> Option<&Path> {
     texte.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(Path::new)
@@ -102,25 +104,33 @@ pub fn rapprocher<D: Transport, I: Transport>(
     if let Some(ia) = ia {
         let cas = r.factures_pour_ia();
         if cas.len() > AVIS_IA_MAX {
-            avertissements.push(format!(
-                "corrections de l'IA limitées aux {AVIS_IA_MAX} premières factures sur {}",
-                cas.len()
-            ));
+            avertissements
+                .push(format!("corrections de l'IA limitées aux {AVIS_IA_MAX} premières factures sur {}", cas.len()));
         }
+        // Une réponse trop lente ou en erreur ne coûte que sa facture ; deux échecs de
+        // suite (serveur arrêté, modèle bloqué) arrêtent les corrections.
+        let mut echecs_de_suite = 0;
         for f in cas.into_iter().take(AVIS_IA_MAX) {
             match avis(ia, &r.dossier(f)) {
                 Ok(a) => {
+                    echecs_de_suite = 0;
                     r.noter_avis(f, a.piece.as_deref(), a.montant, &a.explication);
                     r.appliquer_avis(f);
                 }
                 Err(e) => {
-                    avertissements.push(format!("corrections de l'IA interrompues : {e}"));
-                    break;
+                    echecs_de_suite += 1;
+                    avertissements.push(format!("IA sans réponse pour {} : {e}", r.factures[f].id));
+                    if echecs_de_suite >= ECHECS_IA_MAX {
+                        avertissements.push("corrections de l'IA arrêtées après deux échecs de suite".to_owned());
+                        break;
+                    }
                 }
             }
         }
     }
-    let avertissements: Vec<String> = r.avertissements.iter().cloned().chain(avertissements).collect();
+    // Dans le fichier aussi : sans cela, une IA muette passe inaperçue.
+    r.avertissements.extend(avertissements);
+    let avertissements: Vec<String> = r.avertissements.clone();
 
     let contexte = ContexteModele {
         url_dokos: url_dokos.to_owned(),

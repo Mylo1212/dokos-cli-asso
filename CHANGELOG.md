@@ -6,6 +6,18 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ## Non publié
 
+### Corrigé
+
+- **Rapprochement avec le suivi** : un virement dont la famille est reconnue
+  ne règle plus la facture d'une autre famille (« MEYNIAL JULIE » n'est plus
+  proposé pour Julie Rodriguez Malti) ; dans une famille, les montants exacts
+  de tous les virements passent avant le reste (le virement de 20 € règle
+  l'adhésion de 20 €, plus le gros virement plus ancien) ; le mois réglé par
+  défaut est le plus récent qui compte au moins trois factures.
+- **Corrections de l'IA** : une réponse trop lente ne coûte que sa facture
+  (arrêt après deux échecs de suite), et l'avertissement est écrit dans le
+  fichier.
+
 ### Ajouté
 
 - **Rapprochement des paiements : l'un ou l'autre parent.** Avec le suivi de

@@ -262,7 +262,8 @@ fn feuille_rapprochement(
         }
     }
 
-    for (c, largeur) in [8.0, 12.0, 12.0, 40.0, 12.0, 14.0, 22.0, 30.0, 12.0, 80.0, 12.0, 60.0, 30.0].iter().enumerate() {
+    for (c, largeur) in [8.0, 12.0, 12.0, 40.0, 12.0, 14.0, 22.0, 30.0, 12.0, 80.0, 12.0, 60.0, 30.0].iter().enumerate()
+    {
         feuille.set_column_width(c as u16, *largeur)?;
     }
     feuille.set_freeze_panes(5, 0)?;
@@ -350,7 +351,9 @@ mod tests {
         let lignes = lignes_import(&r, &options(true));
         let blanc = lignes.iter().find(|l| l.valeurs[1] == "F-2").expect("F-2");
         assert_eq!((blanc.valeurs[3].as_str(), blanc.couleur), ("120.00", Some(COULEUR_IA)));
-        assert!(blanc.remarque.as_deref().is_some_and(|t| t.contains("Modifié par l'IA : pièce 402. 6 € réglés à part")));
+        assert!(
+            blanc.remarque.as_deref().is_some_and(|t| t.contains("Modifié par l'IA : pièce 402. 6 € réglés à part"))
+        );
         assert!(lignes.iter().filter(|l| l.valeurs[1] != "F-2").all(|l| l.couleur.is_none()));
     }
 

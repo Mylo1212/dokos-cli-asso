@@ -92,14 +92,25 @@ pub fn euros(montant: f64) -> String {
     format!("{signe}{},{:02} €", groupes.join(" "), centimes % 100)
 }
 
-/// Mois le plus fréquent parmi les dates des factures (le plus récent à égalité).
+/// Mois réglé par défaut : le plus récent qui compte au moins trois factures,
+/// sinon le plus fréquent (le plus récent à égalité).
 pub fn mois_des_factures(factures: &[FactureARapprocher]) -> Option<u8> {
     let mut compte: std::collections::BTreeMap<(u16, u8), usize> = std::collections::BTreeMap::new();
     for d in factures.iter().filter_map(|f| f.date) {
         *compte.entry(mois_de(d)).or_default() += 1;
     }
-    compte.into_iter().max_by_key(|&(cle, n)| (n, cle)).map(|((_, mois), _)| mois)
+    // Le plus récent qui compte assez de factures : des restes anciens plus nombreux
+    // (adhésions de septembre…) ne l'emportent pas sur le mois en cours.
+    compte
+        .iter()
+        .rev()
+        .find(|&(_, &n)| n >= FACTURES_MOIS_MIN)
+        .map(|(&(_, mois), _)| mois)
+        .or_else(|| compte.into_iter().max_by_key(|&(cle, n)| (n, cle)).map(|((_, mois), _)| mois))
 }
+
+/// Factures qu'un mois doit compter pour être le mois réglé par défaut.
+const FACTURES_MOIS_MIN: usize = 3;
 
 #[cfg(test)]
 mod tests {
@@ -132,5 +143,9 @@ mod tests {
         assert_eq!(mois_des_factures(&[f("2026-10-31"), f("2026-10-01"), f("2026-11-30")]), Some(10));
         assert_eq!(mois_des_factures(&[f("2026-09-30"), f("2026-10-31")]), Some(10));
         assert_eq!(mois_des_factures(&[f("")]), None);
+        // Cinq restes de septembre, trois factures de novembre : novembre, le mois en cours.
+        let mut factures: Vec<FactureARapprocher> = (0..5).map(|_| f("2026-09-01")).collect();
+        factures.extend((0..3).map(|_| f("2026-11-01")));
+        assert_eq!(mois_des_factures(&factures), Some(11));
     }
 }

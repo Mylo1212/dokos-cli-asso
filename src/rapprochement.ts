@@ -112,7 +112,7 @@ export function creerRapprochement(): HTMLElement {
   );
 
   const mois = h("select");
-  mois.append(h("option", { value: "" }, "Celui de la plupart des factures"));
+  mois.append(h("option", { value: "" }, "Le plus récent des factures"));
   MOIS.forEach((m, i) => mois.append(h("option", { value: String(i + 1) }, m)));
 
   const mode = selection(["Virement"]);

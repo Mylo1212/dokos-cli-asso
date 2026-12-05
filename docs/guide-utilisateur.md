@@ -394,7 +394,9 @@ cette étape.
    parent paie quoi, quel mois un virement règle, virement commun à deux
    parents. Il n'a pas besoin d'être à jour : un virement postérieur à la
    dernière date notée n'est pas une anomalie.
-4. **Mois réglé** : par défaut, celui de la plupart des factures.
+4. **Mois réglé** : par défaut, le plus récent qui compte au moins trois
+   factures (de vieux restes plus nombreux ne l'emportent pas sur le mois en
+   cours).
    **Mode de paiement** : celui des paiements créés (« Virement » par défaut).
 5. **Préparer le fichier d'import**.
 
@@ -416,14 +418,17 @@ Le rapprochement suit des **règles fixes**, sans IA :
 - un virement de la famille que le suivi n'explique pas (le plus souvent parce
   qu'il est arrivé après la dernière date notée) peut venir de **l'un ou
   l'autre parent** : il est réparti sur les factures à régler des deux
-  parents. La répartition dont la somme tombe juste passe d'abord (factures du
-  payeur, puis le moins de factures, puis les plus anciennes) : « SAUZIER
+  parents. La répartition dont la somme tombe juste passe d'abord, pour tous
+  les virements de la famille avant le reste (factures du payeur, puis le
+  moins de factures, puis les plus anciennes) : « SAUZIER
   134 € » règle les 69 € de M. Sauzier et les 65 € de Mme Imbert. Sinon, les
   factures les plus anciennes d'abord, dans la limite du virement (le reste
   est signalé comme une avance possible). C'est **sûr** si le payeur règle au
   moins une de ses propres factures et que la somme tombe juste ; un virement
   qui ne règle que les factures de l'autre parent reste à vérifier, sauf si
-  ce payeur l'a déjà réglé deux fois dans Dokos ;
+  ce payeur l'a déjà réglé deux fois dans Dokos. Un virement dont la famille
+  est reconnue ne règle jamais la facture d'une autre famille, même avec un
+  prénom commun ;
 - sans suivi, ou pour ce que le suivi n'explique pas : nom du client dans le
   libellé et montant égal au reste dû (ou somme exacte de plusieurs factures).
   Un **payeur connu** compte comme le nom : quand le libellé (« FRAIS DE
@@ -463,7 +468,9 @@ connus) et dit quel virement règle la facture, et pour combien. Son avis
 **remplace la proposition** dans le fichier s'il passe des contrôles : la
 pièce existe, n'est pas déjà dans Dokos, est liée au client ou à sa famille,
 le montant ne dépasse ni le reste dû ni ce qui reste disponible sur la pièce.
-Sinon, il s'affiche à côté avec la raison du refus. Les lignes changées par
+Sinon, il s'affiche à côté avec la raison du refus. Une IA lente ou en
+erreur ne coûte que la facture en cours ; après deux échecs de suite, les
+corrections s'arrêtent, et l'avertissement figure aussi dans le fichier. Les lignes changées par
 l'IA sont en **violet** (onglets Données et Rapprochement, colonne « Origine »
 = IA) et restent **à vérifier**.
 

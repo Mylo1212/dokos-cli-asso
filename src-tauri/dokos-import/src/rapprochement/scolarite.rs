@@ -129,7 +129,7 @@ pub fn rapprocher(
     let familles_factures: Vec<Option<(usize, usize)>> =
         factures.iter().map(|fa| rattacher(&fa.nom_client, familles)).collect();
 
-    let mut propositions = vec![None; factures.len()];
+    let mut propositions: Vec<Option<Proposition>> = vec![None; factures.len()];
     let mut raisons = vec![Vec::new(); factures.len()];
     // Part de chaque virement déjà proposée.
     let mut utilise = vec![0.0; mouvements.len()];
@@ -192,53 +192,68 @@ pub fn rapprocher(
         .filter(|&m| disponible(m) - utilise[m] > TOLERANCE)
         .collect();
     orphelins.sort_by_key(|&m| (mouvements[m].date, m));
-    for m in orphelins {
-        let Some(fi) = familles_mouvements[m] else { continue };
-        let mut candidates: Vec<usize> = (0..factures.len())
-            .filter(|&fa| familles_factures[fa].is_some_and(|(g, _)| g == fi))
-            .filter(|&fa| propositions[fa].is_none() && factures[fa].reste_du > TOLERANCE)
-            .collect();
-        if candidates.is_empty() {
-            continue;
-        }
-        let du_libelle = mots(&mouvements[m].libelle);
-        let siens: Vec<bool> =
-            (0..factures.len()).map(|fa| mots_retrouves(&mots(&factures[fa].nom_client), &du_libelle) > 0).collect();
-        // Factures du payeur d'abord, puis les plus anciennes.
-        candidates.sort_by_key(|&fa| (!siens[fa], factures[fa].date, fa));
-        candidates.truncate(FACTURES_FAMILLE_MAX);
-        let montant = disponible(m) - utilise[m];
-        let (parts, exacte, ambigue) = match repartition_exacte(&candidates, factures, &siens, montant) {
-            Some((choix, ambigue)) => (choix.iter().map(|&fa| (fa, factures[fa].reste_du)).collect(), true, ambigue),
-            None => {
-                // Les plus anciennes d'abord, dans la limite du montant.
-                let mut par_date = candidates.clone();
-                par_date.sort_by_key(|&fa| (factures[fa].date, fa));
-                let mut reste = montant;
-                let mut parts = Vec::new();
-                for fa in par_date {
-                    if reste <= TOLERANCE {
-                        break;
-                    }
-                    let part = arrondi(factures[fa].reste_du.min(reste));
-                    reste -= part;
-                    parts.push((fa, part));
-                }
-                (parts, false, false)
+    // Deux passes : les répartitions exactes de tous les virements d'abord (le virement de
+    // 20 € règle l'adhésion de 20 €), puis le reste, sans quoi un gros virement plus ancien
+    // prendrait la petite facture.
+    for exactes_seulement in [true, false] {
+        for &m in &orphelins {
+            if familiales[m].is_some() {
+                continue;
             }
-        };
-        let affecte: f64 = parts.iter().map(|&(_, p)| p).sum();
-        for (fa, part) in parts {
-            utilise[m] += part;
-            propositions[fa] = Some(Proposition { mouvement: m, montant: part });
+            let Some(fi) = familles_mouvements[m] else { continue };
+            let mut candidates: Vec<usize> = (0..factures.len())
+                .filter(|&fa| familles_factures[fa].is_some_and(|(g, _)| g == fi))
+                .filter(|&fa| propositions[fa].is_none() && factures[fa].reste_du > TOLERANCE)
+                .collect();
+            if candidates.is_empty() {
+                continue;
+            }
+            let du_libelle = mots(&mouvements[m].libelle);
+            let siens: Vec<bool> = (0..factures.len())
+                .map(|fa| mots_retrouves(&mots(&factures[fa].nom_client), &du_libelle) > 0)
+                .collect();
+            // Factures du payeur d'abord, puis les plus anciennes.
+            candidates.sort_by_key(|&fa| (!siens[fa], factures[fa].date, fa));
+            candidates.truncate(FACTURES_FAMILLE_MAX);
+            let montant = disponible(m) - utilise[m];
+            let exacte = repartition_exacte(&candidates, factures, &siens, montant);
+            if exactes_seulement && exacte.is_none() {
+                continue;
+            }
+            let (parts, exacte, ambigue) = match exacte {
+                Some((choix, ambigue)) => {
+                    (choix.iter().map(|&fa| (fa, factures[fa].reste_du)).collect(), true, ambigue)
+                }
+                None => {
+                    // Les plus anciennes d'abord, dans la limite du montant.
+                    let mut par_date = candidates.clone();
+                    par_date.sort_by_key(|&fa| (factures[fa].date, fa));
+                    let mut reste = montant;
+                    let mut parts = Vec::new();
+                    for fa in par_date {
+                        if reste <= TOLERANCE {
+                            break;
+                        }
+                        let part = arrondi(factures[fa].reste_du.min(reste));
+                        reste -= part;
+                        parts.push((fa, part));
+                    }
+                    (parts, false, false)
+                }
+            };
+            let affecte: f64 = parts.iter().map(|&(_, p)| p).sum();
+            for (fa, part) in parts {
+                utilise[m] += part;
+                propositions[fa] = Some(Proposition { mouvement: m, montant: part });
+            }
+            familiales[m] = Some(Familiale {
+                famille: fi,
+                exacte,
+                ambigue,
+                posterieure: posterieur(m),
+                excedent: arrondi((montant - affecte).max(0.0)),
+            });
         }
-        familiales[m] = Some(Familiale {
-            famille: fi,
-            exacte,
-            ambigue,
-            posterieure: posterieur(m),
-            excedent: arrondi((montant - affecte).max(0.0)),
-        });
     }
     ResultatSuivi { familles_mouvements, familles_factures, liens, propositions, raisons, familiales }
 }
@@ -269,10 +284,8 @@ fn repartition_exacte(
     meilleures.sort_by(|a, b| b.0.cmp(&a.0));
     let (cle, choix) = meilleures.first()?.clone();
     let clients = |v: &[usize]| -> BTreeSet<String> { v.iter().map(|&fa| factures[fa].client.clone()).collect() };
-    let ambigue = meilleures
-        .iter()
-        .skip(1)
-        .any(|(c, autre)| c.0 == cle.0 && c.1 == cle.1 && clients(autre) != clients(&choix));
+    let ambigue =
+        meilleures.iter().skip(1).any(|(c, autre)| c.0 == cle.0 && c.1 == cle.1 && clients(autre) != clients(&choix));
     Some((choix, ambigue))
 }
 
@@ -532,8 +545,7 @@ mod tests {
         mois: u8,
         derniere_date: &str,
     ) -> ResultatSuivi {
-        let libres: Vec<f64> =
-            mouvements.iter().zip(disponibles).map(|(m, d)| d.unwrap_or(m.montant)).collect();
+        let libres: Vec<f64> = mouvements.iter().zip(disponibles).map(|(m, d)| d.unwrap_or(m.montant)).collect();
         let encaissements = vec![true; mouvements.len()];
         let e = Encaissements { mouvements, disponibles: &libres, encaissements: &encaissements };
         rapprocher(&e, factures, familles, mois, Some(jour(derniere_date)))
@@ -696,6 +708,20 @@ mod tests {
         let r = calculer(&mouvements, &[None], &factures, &familles, 11, "2026-11-18");
         assert_eq!(proposition(&r, &mouvements, 0), Some(("700".into(), 59.0)));
         assert!(r.familiales[0].is_some_and(|f| f.exacte && f.ambigue));
+    }
+
+    #[test]
+    fn montants_exacts_d_abord() {
+        // Le virement de 292 € (plus ancien) ne prend pas l'adhésion de 20 € : celui de 20 € la règle.
+        let familles = [famille("Côme", &[("Soizic", "LALANDE"), ("Axel", "VENDEUVRE")], &[])];
+        let mouvements = [
+            virement(589, "2026-11-21", "VIR INST AXEL VENDEUVRE", 292.0),
+            virement(607, "2026-11-29", "VIR INST AXEL VENDEUVRE", 20.0),
+        ];
+        let factures = [facture_du("F-9", "AXEL VENDEUVRE", 20.0, "2026-09-01")];
+        let r = calculer(&mouvements, &[None, None], &factures, &familles, 11, "2026-11-18");
+        assert_eq!(proposition(&r, &mouvements, 0), Some(("607".into(), 20.0)));
+        assert_eq!(r.familiales[0], None, "rien à régler pour le virement de 292 €");
     }
 
     #[test]
