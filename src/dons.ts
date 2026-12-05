@@ -66,7 +66,7 @@ function afficher(v: RecusVue): (Node | string)[] {
     h("span", { class: "puce compteur-attention" }, `${v.aVerifier} à vérifier`),
     h("span", { class: "puce compteur-erreur" }, `${v.nePasValider} à ne pas valider`),
   );
-  return [
+  const elements: (HTMLElement | null)[] = [
     aTraiter.length === 0
       ? alerte("succes", "Aucun reçu en attente de validation")
       : h(
@@ -85,7 +85,8 @@ function afficher(v: RecusVue): (Node | string)[] {
           h("div", { class: "defilement" }, tableau(ENTETES, rejetes.map(ligne), "recus")),
         )
       : null,
-  ].filter((x): x is HTMLElement => x !== null);
+  ];
+  return elements.filter((x): x is HTMLElement => x !== null);
 }
 
 export function initialiserDons(panneau: HTMLElement): void {
