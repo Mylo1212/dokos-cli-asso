@@ -397,16 +397,33 @@ cette étape.
 
 Le rapprochement suit des **règles fixes**, sans IA :
 
+- d'abord, les **paiements déjà enregistrés dans Dokos** (brouillons et
+  validés) : un paiement dont la référence cite le journal et la pièce du
+  relevé (« BQ3 495 … », comme les fichiers préparés ici) utilise cette ligne ;
+  sinon, la ligne au libellé semblable à quelques jours près. Ce qu'ils
+  utilisent n'est plus proposé : vous pouvez donc rapprocher un relevé de
+  plusieurs mois sans qu'un virement déjà importé ne règle une seconde facture.
+  Une ligne en partie utilisée (un virement pour plusieurs mois) ne sert plus
+  que pour son reste ;
 - avec le suivi : chaque virement est rattaché à une famille (nom d'un parent,
   libellés tronqués compris, ou prénom d'un enfant), puis aux montants notés
   dans le suivi à la même date (ou à quelques jours près) ; la facture réglée
   est celle du parent concerné, pour le mois choisi ;
 - sans suivi, ou pour ce que le suivi n'explique pas : nom du client dans le
   libellé et montant égal au reste dû (ou somme exacte de plusieurs factures).
+  Un **payeur connu** compte comme le nom : quand le libellé (« FRAIS DE
+  SCOLARITE ANTIA ») a déjà réglé ce client dans Dokos, le rapprochement est
+  sûr à partir de deux fois, à vérifier après une seule. Un seul mot du nom ne
+  suffit pas s'il appartient au libellé d'un autre client (« Nicolas » quand le
+  libellé est « NICOLAS CHARTIER »). Un montant différent solde d'abord une
+  facture plus ancienne (jusqu'à 4 mois) plutôt que de laisser un acompte.
 
 Chaque ligne du relevé reçoit un état : **rapproché**, **à vérifier** (avec la
 raison), **non rapproché**, **autre mois** (réglé, mais pour un autre mois que
-celui choisi) ou **ignoré** (débits).
+celui choisi), **ignoré** (débits) ou **déjà dans Dokos** (paiements déjà
+enregistrés : lesquels, dans l'explication). Un paiement encore en
+**brouillon** qui utilise une ligne est signalé : validez-le ou supprimez-le
+dans Dokos.
 
 Le fichier, enregistré dans `Documents\Dokos\rapprochements`, est le modèle
 **Paiements** habituel avec l'onglet **Données** rempli : une ligne par
@@ -424,7 +441,8 @@ analysé : la création reste à lancer, tout ou rien.
 
 **Second avis de l'IA** (case facultative, assistant actif) : pour chaque
 facture à vérifier (30 au plus), l'IA reçoit son dossier (proposition du
-logiciel, suivi de la famille, virements reçus) et dit quel virement elle
+logiciel, suivi de la famille, virements reçus avec ce qui en est déjà
+enregistré dans Dokos et les payeurs connus) et dit quel virement elle
 retiendrait. Son avis s'affiche à côté (d'accord ou non) et dans le fichier ;
 il **ne change jamais** le rapprochement.
 

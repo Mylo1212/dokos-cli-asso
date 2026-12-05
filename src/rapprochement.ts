@@ -243,6 +243,7 @@ function resultat(r: ResultatRapprochement): HTMLElement[] {
     b.nonRapproches > 0 ? `${b.nonRapproches} non rapproché${b.nonRapproches > 1 ? "s" : ""}` : "",
     b.autreMois > 0 ? `${b.autreMois} d'un autre mois` : "",
     b.ignores > 0 ? `${b.ignores} ignoré${b.ignores > 1 ? "s" : ""} (débits)` : "",
+    b.dejaSaisis > 0 ? `${b.dejaSaisis} déjà dans Dokos` : "",
   ].filter(Boolean);
   const lignesFactures = [
     `${b.facturesReglees} réglée${b.facturesReglees > 1 ? "s" : ""} sur ${b.factures}`,

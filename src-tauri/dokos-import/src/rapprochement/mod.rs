@@ -2,6 +2,8 @@
 //! (+ suivi de scolarité, facultatif) → fichier d'import Paiements pré-rempli.
 //!
 //! - [`releve`] : lecture de l'extrait de compte (PDF ou tableur).
+//! - [`existants`] : paiements déjà enregistrés dans Dokos (lignes du relevé
+//!   déjà utilisées, clients déjà réglés par chaque payeur).
 //! - [`factures`] : factures à rapprocher, valeurs toujours reprises de Dokos.
 //! - [`suivi`] : lecture du suivi de scolarité (familles, parents, montants
 //!   reçus par mois).
@@ -15,6 +17,7 @@
 //! à vérifier ; il ne modifie jamais le résultat.
 
 pub mod appariement;
+pub mod existants;
 pub mod factures;
 pub mod fichier;
 pub mod noms;
@@ -25,6 +28,7 @@ pub mod suivi;
 use dokos_core::date::Date;
 
 pub use appariement::{AvisIa, Bilan, Rapprochement, Statut, StatutFacture};
+pub use existants::PaiementExistant;
 pub use factures::FactureARapprocher;
 pub use releve::{Mouvement, Releve, Sens, lire_releve};
 pub use suivi::{Suivi, lire_suivi};

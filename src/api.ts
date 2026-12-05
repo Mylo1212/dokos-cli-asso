@@ -456,6 +456,8 @@ export interface BilanRapprochement {
   nonRapproches: number;
   autreMois: number;
   ignores: number;
+  /** Lignes entièrement utilisées par des paiements déjà enregistrés dans Dokos. */
+  dejaSaisis: number;
   factures: number;
   facturesReglees: number;
   facturesAVerifier: number;

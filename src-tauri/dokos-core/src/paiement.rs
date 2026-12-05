@@ -99,6 +99,48 @@ pub fn lister_factures_a_regler<T: Transport>(dokos: &Dokos<T>) -> Result<Vec<Fa
     dokos.lister_tout(DOCTYPE_FACTURE, &liste, FACTURES_MAX)
 }
 
+/// Paiements reçus lus au plus.
+pub const PAIEMENTS_MAX: usize = 5_000;
+
+/// Paiement reçu déjà présent dans Dokos, en brouillon ou validé : sa
+/// référence (libellé du virement, souvent précédé du journal et de la pièce
+/// du relevé) permet de savoir quelle ligne d'un relevé il a déjà utilisée.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct PaiementRecu {
+    #[serde(rename = "name")]
+    pub id: String,
+    /// 0 : brouillon, 1 : validé.
+    #[serde(rename = "docstatus", default)]
+    pub docstatus: u8,
+    #[serde(rename = "posting_date", default, deserialize_with = "texte_ou_vide")]
+    pub date: String,
+    #[serde(rename = "paid_amount", default, deserialize_with = "nombre_ou_zero")]
+    pub montant: f64,
+    #[serde(rename = "party", default, deserialize_with = "texte_ou_vide")]
+    pub client: String,
+    #[serde(rename = "party_name", default, deserialize_with = "texte_ou_vide")]
+    pub nom_client: String,
+    #[serde(rename = "reference_no", default, deserialize_with = "texte_ou_vide")]
+    pub reference: String,
+}
+
+/// Paiements reçus de clients, brouillons et validés (pas les annulés), datés
+/// du `du` au `au` compris, du plus ancien au plus récent. Lecture seule.
+pub fn lister_paiements_recus<T: Transport>(
+    dokos: &Dokos<T>,
+    du: Date,
+    au: Date,
+) -> Result<Vec<PaiementRecu>, DokosError> {
+    let liste =
+        Liste::new(&["name", "docstatus", "posting_date", "paid_amount", "party", "party_name", "reference_no"])
+            .filtre(Filtre::egal("payment_type", "Receive"))
+            .filtre(Filtre::egal("party_type", "Customer"))
+            .filtre(Filtre::inferieur("docstatus", 2))
+            .filtre(Filtre::entre("posting_date", du.to_string(), au.to_string()))
+            .ordre("posting_date asc, name asc");
+    dokos.lister_tout(DOCTYPE_PAIEMENT, &liste, PAIEMENTS_MAX)
+}
+
 /// Modes de paiement actifs, par ordre alphabétique.
 pub fn lister_modes_de_paiement<T: Transport>(dokos: &Dokos<T>) -> Result<Vec<String>, DokosError> {
     lister_noms(dokos, DOCTYPE_MODE_PAIEMENT, vec![Filtre::egal("enabled", 1)], MODES_MAX)
@@ -509,6 +551,39 @@ mod tests {
             "references": [{"__islocal": 1, "name": "new-ref-1", "reference_doctype": "Sales Invoice",
                             "reference_name": "ACC-SINV-1", "allocated_amount": montant, "outstanding_amount": 200.0}],
         }})
+    }
+
+    #[test]
+    fn paiements_recus_de_la_periode() {
+        let faux = FauxTransport::new();
+        faux.repondre_json(
+            200,
+            &json!({"data": [
+                {"name": "ACC-PAY-1", "docstatus": 1, "posting_date": "2026-10-12", "paid_amount": 158.0,
+                 "party": "CUST-1", "party_name": "Julie Lacombe", "reference_no": "BQ3 495 VIR M OU MME LACOMBE"},
+                {"name": "ACC-PAY-2", "docstatus": 0, "posting_date": "2026-10-13", "paid_amount": null,
+                 "party": "CUST-2", "party_name": null, "reference_no": null},
+            ]}),
+        );
+        let dokos = Dokos::new(&faux);
+        let du: Date = "2026-09-01".parse().expect("date");
+        let paiements = lister_paiements_recus(&dokos, du, jour()).expect("liste");
+        assert_eq!(paiements.len(), 2);
+        assert_eq!(
+            (paiements[0].docstatus, paiements[0].montant, paiements[0].reference.as_str()),
+            (1, 158.0, "BQ3 495 VIR M OU MME LACOMBE")
+        );
+        assert_eq!((paiements[1].montant, paiements[1].reference.as_str()), (0.0, ""));
+        let requete = &faux.requetes()[0];
+        assert_eq!(requete.chemin, "/api/resource/Payment%20Entry");
+        let filtres = requete.parametre("filters").unwrap_or_default();
+        for attendu in [
+            r#"["payment_type","=","Receive"]"#,
+            r#"["docstatus","<",2]"#,
+            r#"["posting_date","between",["2026-09-01","2026-11-05"]]"#,
+        ] {
+            assert!(filtres.contains(attendu), "{filtres}");
+        }
     }
 
     #[test]

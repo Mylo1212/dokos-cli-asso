@@ -8,6 +8,20 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ### Ajouté
 
+- **Rapprochement des paiements : paiements déjà dans Dokos.** Les paiements
+  reçus déjà enregistrés (brouillons et validés, lus en lecture seule) passent
+  avant tout : la ligne du relevé qu'ils utilisent (pièce citée dans la
+  référence, sinon libellé à quelques jours près) n'est plus proposée, ou
+  seulement pour son reste. Nouvel état **déjà dans Dokos** ; les brouillons
+  qui utilisent une ligne sont signalés. Les mêmes paiements font connaître les
+  **payeurs** : un libellé qui a déjà réglé un client (enfant, autre parent)
+  vaut son nom, sûr à partir de deux fois. Un seul mot du nom ne suffit plus
+  s'il appartient au libellé d'un autre client, et un montant différent solde
+  d'abord une facture plus ancienne. Le dossier envoyé à l'IA le dit aussi.
+  Sur un relevé réel de septembre à novembre (113 lignes, 74 factures) : de
+  38 à 74 factures traitées comme le ferait un comptable, sans plus aucun
+  rapprochement « sûr » erroné (7 auparavant).
+
 - **Onglet Dons** (`Ctrl+8`, profil `compta`, lecture seule) : les reçus
   fiscaux en attente de validation, chacun avec un état — **prêt** (paiement
   en ligne HelloAsso dont la référence de transaction est remplie : le paiement

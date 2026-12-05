@@ -43,6 +43,10 @@ l'adhésion et le premier mois dû, le suivant le mois d'après, et ainsi de sui
 - Chaque parent paie sa part : le virement d'un parent ne règle la facture de l'autre que si le suivi montre \
 qu'il couvre les deux.\n\
 - Un virement déjà affecté à une autre facture ne peut servir que pour ce qui en reste.\n\
+- Ce qui est « déjà enregistré dans Dokos » a déjà servi à régler d'autres factures : seul le montant \
+indiqué comme disponible peut encore servir ; un virement sans montant disponible ne règle rien ici.\n\
+- Un payeur qui « a déjà réglé » le client de la facture peut porter un autre nom (parent, enfant) : \
+c'est un bon indice, pas une preuve.\n\
 - Si aucun virement ne convient, \"piece\": null.\n\
 - \"montant\" est la part affectée à CETTE facture, jamais plus que son reste dû.\n\
 - \"explication\" : une phrase en français, sans mise en forme.\n\

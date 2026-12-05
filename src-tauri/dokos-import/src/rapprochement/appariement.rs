@@ -13,11 +13,20 @@
 //! libellé, le montant exact et le virement du mois de la facture. Avec le
 //! suivi, ce que le moteur par nom et montant propose est toujours **à
 //! vérifier**. Chaque doute est écrit en clair.
+//!
+//! Les paiements déjà enregistrés dans Dokos passent avant tout : la part
+//! d'une ligne qu'ils ont utilisée n'est plus disponible, et une ligne
+//! entièrement utilisée est « déjà dans Dokos ». Ils disent aussi quels
+//! clients chaque payeur a déjà réglés : un nom absent du libellé est reconnu
+//! si ce payeur a déjà réglé ce client (sûr à partir de deux fois). Un mot du
+//! nom qui ne désigne pas ce client (« Nicolas » quand le libellé est celui de
+//! Nicolas Chartier) ne suffit pas.
 
 use std::cmp::Reverse;
 
+use super::existants::{self, DejaSaisi, PaiementExistant, Payeur};
 use super::factures::FactureARapprocher;
-use super::noms::{mots, mots_retrouves};
+use super::noms::{mot_correspond, mots, mots_retrouves};
 use super::releve::{Mouvement, Sens};
 use super::scolarite::{self, ResultatSuivi};
 use super::suivi::{Suivi, libelle_mois};
@@ -28,6 +37,12 @@ const TOLERANCE: f64 = 0.005;
 const CANDIDATS_COMBINAISON_MAX: usize = 12;
 /// Écart maximal, en jours, entre un virement hors du mois et la facture (étape 3).
 const ECART_JOURS_MAX: i64 = 45;
+/// Même écart pour une facture antérieure au virement : un reste ancien se
+/// règle souvent avec un paiement suivant.
+const ECART_ANTERIEUR_MAX: i64 = 120;
+/// Fois où un payeur doit avoir réglé un client pour qu'un nom absent du
+/// libellé ne laisse pas de doute.
+const PAYEUR_SUR: usize = 2;
 /// Virements candidats montrés à l'assistant IA pour une facture sans famille.
 const CANDIDATS_IA_MAX: usize = 15;
 
@@ -40,6 +55,8 @@ pub enum Statut {
     AutreMois,
     /// Ligne de l'autre sens (sortie d'argent) : pas un encaissement.
     Ignore,
+    /// Ligne entièrement utilisée par des paiements déjà enregistrés dans Dokos.
+    DejaSaisi,
 }
 
 impl Statut {
@@ -50,6 +67,7 @@ impl Statut {
             Self::NonRapproche => "non rapproché",
             Self::AutreMois => "autre mois",
             Self::Ignore => "ignoré",
+            Self::DejaSaisi => "déjà dans Dokos",
         }
     }
 }
@@ -91,20 +109,29 @@ pub struct LigneRapprochee {
     pub suivi: Option<String>,
     /// Pourquoi la ligne est à vérifier ou non rapprochée.
     pub raisons: Vec<String>,
+    /// Informations qui ne mettent pas en doute : part déjà enregistrée dans
+    /// Dokos, payeur connu.
+    pub notes: Vec<String>,
 }
 
 impl LigneRapprochee {
     fn libre() -> Self {
-        Self { statut: Statut::NonRapproche, affectations: Vec::new(), suivi: None, raisons: Vec::new() }
+        Self {
+            statut: Statut::NonRapproche,
+            affectations: Vec::new(),
+            suivi: None,
+            raisons: Vec::new(),
+            notes: Vec::new(),
+        }
     }
 
     pub fn montant_affecte(&self) -> f64 {
         self.affectations.iter().map(|a| a.montant).sum()
     }
 
-    /// Suivi puis raisons, en une phrase.
+    /// Suivi, notes puis raisons, en une phrase.
     pub fn explication(&self) -> String {
-        self.suivi.iter().chain(&self.raisons).cloned().collect::<Vec<_>>().join(" ; ")
+        self.suivi.iter().chain(&self.notes).chain(&self.raisons).cloned().collect::<Vec<_>>().join(" ; ")
     }
 }
 
@@ -128,6 +155,7 @@ pub struct Bilan {
     pub non_rapproches: usize,
     pub autre_mois: usize,
     pub ignores: usize,
+    pub deja_saisis: usize,
     pub factures_reglees: usize,
     pub factures_a_verifier: usize,
     pub factures_partielles: usize,
@@ -155,20 +183,74 @@ pub struct Rapprochement {
     pub notes_factures: Vec<Vec<String>>,
     /// Par facture : second avis de l'assistant IA, s'il a été demandé.
     pub avis: Vec<Option<AvisIa>>,
+    /// Par mouvement : paiements de Dokos qui l'utilisent déjà.
+    pub deja: Vec<Vec<DejaSaisi>>,
+    /// Par mouvement : clients que ce payeur a déjà réglés.
+    pub payeurs: Vec<Vec<Payeur>>,
     pub avertissements: Vec<String>,
 }
 
 struct Contexte<'a> {
+    /// Montants disponibles : ce que les paiements de Dokos n'utilisent pas déjà.
     mouvements: &'a [Mouvement],
     factures: &'a [FactureARapprocher],
     mots_mouvements: Vec<Vec<String>>,
     mots_factures: Vec<Vec<String>>,
+    /// Mots du nom de chaque client retrouvés dans chaque libellé.
+    directs: Vec<Vec<usize>>,
+    payeurs: &'a [Vec<Payeur>],
+}
+
+impl<'a> Contexte<'a> {
+    fn new(mouvements: &'a [Mouvement], factures: &'a [FactureARapprocher], payeurs: &'a [Vec<Payeur>]) -> Self {
+        let mots_mouvements: Vec<Vec<String>> = mouvements.iter().map(|m| mots(&m.libelle)).collect();
+        let mots_factures: Vec<Vec<String>> = factures.iter().map(|f| mots(&f.nom_client)).collect();
+        let directs = mots_mouvements
+            .iter()
+            .map(|libelle| mots_factures.iter().map(|nom| mots_retrouves(nom, libelle)).collect())
+            .collect();
+        Self { mouvements, factures, mots_mouvements, mots_factures, directs, payeurs }
+    }
 }
 
 impl Contexte<'_> {
-    /// Mots du nom du client retrouvés dans le libellé.
+    /// Mots du libellé `m` qui correspondent à un mot du nom du client `f`.
+    fn mots_du_libelle_pour(&self, m: usize, f: usize) -> Vec<usize> {
+        let libelle = &self.mots_mouvements[m];
+        (0..libelle.len()).filter(|&i| self.mots_factures[f].iter().any(|n| mot_correspond(n, &libelle[i]))).collect()
+    }
+
+    /// Le libellé désigne un autre client : le seul mot de ce nom qui y figure
+    /// appartient aussi à un autre client dont deux mots au moins y sont
+    /// (« Nicolas Maes » face à « VIR NICOLAS CHARTIER »). Deux parents dans
+    /// un même libellé (« MME BLANC CHLOE OU M ROSS ») restent reconnus.
+    fn libelle_d_un_autre(&self, m: usize, f: usize) -> bool {
+        if self.directs[m][f] != 1 {
+            return false;
+        }
+        let siens = self.mots_du_libelle_pour(m, f);
+        (0..self.factures.len()).any(|g| {
+            self.factures[g].client != self.factures[f].client
+                && self.directs[m][g] >= 2
+                && siens.iter().all(|i| self.mots_du_libelle_pour(m, g).contains(i))
+        })
+    }
+
+    /// Le payeur de la ligne a déjà réglé ce client (paiements de Dokos).
+    fn payeur(&self, m: usize, f: usize) -> Option<&Payeur> {
+        let client = &self.factures[f].client;
+        self.payeurs.get(m)?.iter().find(|p| !client.is_empty() && &p.client == client)
+    }
+
+    /// Nom du client reconnu dans le libellé, par ses mots (s'ils ne désignent
+    /// pas un autre client) ou parce que ce payeur l'a déjà réglé.
+    fn nom_reconnu_directement(&self, m: usize, f: usize) -> bool {
+        self.directs[m][f] > 0 && !self.libelle_d_un_autre(m, f)
+    }
+
+    /// Mots du nom du client retrouvés dans le libellé (1 si seul le payeur le désigne).
     fn nom(&self, m: usize, f: usize) -> usize {
-        mots_retrouves(&self.mots_factures[f], &self.mots_mouvements[m])
+        if self.nom_reconnu_directement(m, f) { self.directs[m][f] } else { usize::from(self.payeur(m, f).is_some()) }
     }
 
     fn meme_mois(&self, m: usize, f: usize) -> bool {
@@ -183,12 +265,19 @@ impl Contexte<'_> {
         (self.mouvements[m].montant - self.factures[f].reste_du).abs() < TOLERANCE
     }
 
-    /// Raisons communes : nom absent, virement d'un autre mois.
+    /// Raisons communes : nom absent (payeur peu connu), virement d'un autre mois.
     fn raisons(&self, m: usize, f: usize) -> Vec<String> {
         let facture = &self.factures[f];
         let mut raisons = Vec::new();
-        if self.nom(m, f) == 0 {
-            raisons.push(format!("{} : nom « {} » absent du libellé", facture.id, facture.nom_client));
+        if !self.nom_reconnu_directement(m, f) {
+            match self.payeur(m, f) {
+                Some(p) if p.fois >= PAYEUR_SUR => {}
+                Some(_) => raisons.push(format!(
+                    "{} : nom « {} » absent du libellé ; ce payeur n'a réglé ce client qu'une fois",
+                    facture.id, facture.nom_client
+                )),
+                None => raisons.push(format!("{} : nom « {} » absent du libellé", facture.id, facture.nom_client)),
+            }
         }
         if !self.meme_mois(m, f)
             && let Some(date) = facture.date
@@ -213,19 +302,38 @@ impl Rapprochement {
         suivi: Option<Suivi>,
         mois: Option<u8>,
     ) -> Self {
+        Self::calculer_avec(mouvements, factures, suivi, mois, &[])
+    }
+
+    /// Comme [`Self::calculer`], en tenant compte des paiements déjà
+    /// enregistrés dans Dokos : lignes déjà utilisées, payeurs connus.
+    pub fn calculer_avec(
+        mouvements: Vec<Mouvement>,
+        factures: Vec<FactureARapprocher>,
+        suivi: Option<Suivi>,
+        mois: Option<u8>,
+        existants: &[PaiementExistant],
+    ) -> Self {
         let mois = mois.filter(|m| (1..=12).contains(m)).or_else(|| mois_des_factures(&factures));
-        let contexte = Contexte {
-            mouvements: &mouvements,
-            factures: &factures,
-            mots_mouvements: mouvements.iter().map(|m| mots(&m.libelle)).collect(),
-            mots_factures: factures.iter().map(|f| mots(&f.nom_client)).collect(),
-        };
+        let deja = existants::rattacher(&mouvements, existants);
+        let payeurs = existants::carnet(&mouvements, existants, &deja);
+        // Le moteur ne voit que ce qui reste disponible sur chaque ligne.
+        let disponibles: Vec<Mouvement> = mouvements
+            .iter()
+            .zip(&deja)
+            .map(|(m, d)| Mouvement {
+                montant: arrondi(m.montant - d.iter().map(|s| s.montant).sum::<f64>()).max(0.0),
+                ..m.clone()
+            })
+            .collect();
+        let contexte = Contexte::new(&disponibles, &factures, &payeurs);
         let mut etat = Etat::new(&contexte);
+        etat.deja_saisis(&deja);
         etat.choisir_sens();
         let mut resultat_suivi = None;
         match (&suivi, mois) {
             (Some(s), Some(mois)) if !s.familles.is_empty() => {
-                let r = scolarite::rapprocher(&mouvements, &etat.actives, &factures, &s.familles, mois);
+                let r = scolarite::rapprocher(&disponibles, &etat.actives, &factures, &s.familles, mois);
                 etat.suivre(&r, s, mois);
                 etat.hors_suivi = true;
                 resultat_suivi = Some(r);
@@ -241,6 +349,7 @@ impl Rapprochement {
         etat.montants_differents();
         etat.montants_seuls();
         etat.ambiguites();
+        etat.noter_payeurs();
         let Etat { lignes, sens, avertissements, .. } = etat;
         let n = factures.len();
         let (suivi, familles_mouvements, familles_factures, notes_factures) = match resultat_suivi {
@@ -258,8 +367,16 @@ impl Rapprochement {
             familles_factures,
             notes_factures,
             avis: vec![None; n],
+            deja,
+            payeurs,
             avertissements,
         }
+    }
+
+    /// Montant de la ligne `m` que les paiements de Dokos n'utilisent pas déjà.
+    pub fn disponible(&self, m: usize) -> f64 {
+        let deja: f64 = self.deja.get(m).map_or(0.0, |d| d.iter().map(|s| s.montant).sum());
+        arrondi(self.mouvements[m].montant - deja).max(0.0)
     }
 
     /// Lignes du relevé qui règlent la facture `f`.
@@ -391,14 +508,15 @@ impl Rapprochement {
             _ => {
                 let nom = mots(&facture.nom_client);
                 let candidats = (0..self.mouvements.len())
-                    .filter(|&m| self.lignes[m].statut != Statut::Ignore)
+                    .filter(|&m| !matches!(self.lignes[m].statut, Statut::Ignore | Statut::DejaSaisi))
                     .filter(|&m| {
                         mots_retrouves(&nom, &mots(&self.mouvements[m].libelle)) > 0
-                            || (self.mouvements[m].montant - facture.reste_du).abs() < TOLERANCE
+                            || self.payeur_connu(m, f).is_some()
+                            || (self.disponible(m) - facture.reste_du).abs() < TOLERANCE
                     })
                     .take(CANDIDATS_IA_MAX)
                     .collect();
-                ("Virements candidats (nom ou montant)", candidats)
+                ("Virements candidats (nom, payeur connu ou montant)", candidats)
             }
         };
         candidats.sort_by_key(|&m| (self.mouvements[m].date, m));
@@ -414,17 +532,39 @@ impl Rapprochement {
                 .iter()
                 .map(|a| format!("{} ({})", self.factures[a.facture].id, euros(a.montant)))
                 .collect();
+            let deja = self.deja.get(m).map(Vec::as_slice).unwrap_or_default();
+            let montant = if deja.is_empty() {
+                euros(v.montant)
+            } else {
+                let qui: Vec<String> = deja.iter().map(|s| format!("{} {}", s.nom_client, euros(s.montant))).collect();
+                format!(
+                    "{} dont {} disponibles (déjà enregistré dans Dokos : {})",
+                    euros(v.montant),
+                    euros(self.disponible(m)),
+                    qui.join(", ")
+                )
+            };
+            let payeur = self
+                .payeur_connu(m, f)
+                .map(|p| format!(" | ce payeur a déjà réglé {} ({} fois)", p.nom_client, p.fois))
+                .unwrap_or_default();
             texte.push_str(&format!(
-                "- pièce {} | {} | {} | {} | {}{}\n",
+                "- pièce {} | {} | {} | {}{payeur} | {}{}\n",
                 v.piece,
                 date_courte(v.date),
                 v.libelle,
-                euros(v.montant),
+                montant,
                 ligne.statut.libelle(),
                 if usage.is_empty() { String::new() } else { format!(" : {}", usage.join(", ")) }
             ));
         }
         texte
+    }
+
+    /// Le payeur de la ligne `m` a déjà réglé le client de la facture `f`.
+    pub fn payeur_connu(&self, m: usize, f: usize) -> Option<&Payeur> {
+        let client = &self.factures[f].client;
+        self.payeurs.get(m)?.iter().find(|p| !client.is_empty() && &p.client == client)
     }
 
     pub fn bilan(&self) -> Bilan {
@@ -436,6 +576,7 @@ impl Rapprochement {
                 Statut::NonRapproche => bilan.non_rapproches += 1,
                 Statut::AutreMois => bilan.autre_mois += 1,
                 Statut::Ignore => bilan.ignores += 1,
+                Statut::DejaSaisi => bilan.deja_saisis += 1,
             }
             bilan.montant_affecte += ligne.montant_affecte();
         }
@@ -511,6 +652,47 @@ impl<'a> Etat<'a> {
         ligne.raisons.extend(raisons);
     }
 
+    /// Lignes déjà utilisées par des paiements de Dokos : entièrement, elles
+    /// sortent du rapprochement ; en partie, seul le reste peut servir.
+    fn deja_saisis(&mut self, deja: &[Vec<DejaSaisi>]) {
+        let c = self.c;
+        for (m, paiements) in deja.iter().enumerate().filter(|(_, d)| !d.is_empty()) {
+            let qui: Vec<String> = paiements
+                .iter()
+                .map(|s| {
+                    let brouillon = if s.brouillon { ", brouillon" } else { "" };
+                    format!("{} ({}, {}{brouillon})", s.paiement, s.nom_client, euros(s.montant))
+                })
+                .collect();
+            let texte = format!("déjà dans Dokos : {}", qui.join(", "));
+            if c.mouvements[m].montant < TOLERANCE {
+                self.actives[m] = false;
+                self.lignes[m].statut = Statut::DejaSaisi;
+                self.lignes[m].notes.push(texte);
+            } else {
+                self.lignes[m].notes.push(format!("{texte} ; reste {} disponible", euros(c.mouvements[m].montant)));
+            }
+        }
+    }
+
+    /// Payeur connu (au moins deux fois) d'un client dont le nom est absent du
+    /// libellé : noté, sans mettre en doute.
+    fn noter_payeurs(&mut self) {
+        let c = self.c;
+        for m in 0..self.lignes.len() {
+            let mut notes = Vec::new();
+            for a in &self.lignes[m].affectations {
+                if c.nom_reconnu_directement(m, a.facture) {
+                    continue;
+                }
+                if let Some(p) = c.payeur(m, a.facture).filter(|p| p.fois >= PAYEUR_SUR) {
+                    notes.push(format!("payeur connu : a déjà réglé {} ({} fois)", p.nom_client, p.fois));
+                }
+            }
+            self.lignes[m].notes.extend(notes);
+        }
+    }
+
     /// Encaissements : le sens dont les libellés citent le plus de clients.
     /// Les lignes de l'autre sens, et celles sans montant, sont ignorées.
     fn choisir_sens(&mut self) {
@@ -537,6 +719,9 @@ impl<'a> Etat<'a> {
         };
         let mut ignorees = 0;
         for (m, mouvement) in c.mouvements.iter().enumerate() {
+            if self.lignes[m].statut == Statut::DejaSaisi {
+                continue;
+            }
             let oppose = mouvement.sens != Sens::Inconnu && self.sens != Sens::Inconnu && mouvement.sens != self.sens;
             if oppose || mouvement.montant < TOLERANCE {
                 self.actives[m] = false;
@@ -692,14 +877,18 @@ impl<'a> Etat<'a> {
         let mut candidats = Vec::new();
         for m in (0..c.mouvements.len()).filter(|&m| libres_avant[m]) {
             for f in (0..c.factures.len()).filter(|&f| !self.touchee[f]) {
-                if !c.meme_mois(m, f) && c.ecart(m, f) > ECART_JOURS_MAX {
+                let anterieure = c.factures[f].date.is_some_and(|d| d <= c.mouvements[m].date);
+                let limite = if anterieure { ECART_ANTERIEUR_MAX } else { ECART_JOURS_MAX };
+                if !c.meme_mois(m, f) && c.ecart(m, f) > limite {
                     continue;
                 }
                 let nom = c.nom(m, f);
                 if nom == 0 {
                     continue;
                 }
-                candidats.push(((c.meme_mois(m, f), nom.min(2), Reverse(c.ecart(m, f)), Reverse(m)), m, f));
+                // Une facture que le virement solde entièrement passe avant un paiement partiel.
+                let soldee = c.factures[f].reste_du <= c.mouvements[m].montant + TOLERANCE;
+                candidats.push(((c.meme_mois(m, f), nom.min(2), soldee, Reverse(c.ecart(m, f)), Reverse(m)), m, f));
             }
         }
         candidats.sort_by_key(|a| Reverse(a.0));
@@ -1002,12 +1191,124 @@ mod tests {
         assert!(dossier.contains("- pièce 404 | 21/10/2026 | VIR DUVERNOY JEANNE | 130,00 € | non rapproché"));
     }
 
+    fn deja(id: &str, date: &str, montant: f64, client: &str, reference: &str) -> PaiementExistant {
+        PaiementExistant {
+            id: id.into(),
+            date: Some(jour(date)),
+            montant,
+            client: client.into(),
+            nom_client: client.into(),
+            reference: reference.into(),
+            brouillon: false,
+        }
+    }
+
+    #[test]
+    fn lignes_deja_dans_dokos() {
+        // Octobre déjà importé : la ligne 402 a réglé la facture d'octobre, la 403
+        // (446 €, trois mois d'avance) en partie. Reste la facture de novembre.
+        let mouvements = vec![
+            virement(1, "2026-11-02", "VIR INST MLLE LISE MERLOT OU M", 150.0),
+            virement(2, "2026-09-11", "VIR MLLE DELORME CLARISSE", 446.0),
+            virement(3, "2026-11-13", "VIR INST MME CLEMENCE BUSSY", 73.0),
+            virement(4, "2026-11-13", "VIR INST MME CLEMENCE BUSSY", 73.0),
+        ];
+        let novembre = |id: &str, nom: &str, reste: f64| FactureARapprocher {
+            date: Some(jour("2026-11-01")),
+            ..facture(id, nom, reste)
+        };
+        let factures = vec![
+            novembre("F-1", "Lise MERLOT", 150.0),
+            novembre("F-2", "Clarisse DELORME", 142.0),
+            novembre("F-3", "Clémence Bussy", 73.0),
+        ];
+        let existants = [
+            deja("P-1", "2026-11-02", 150.0, "Lise MERLOT", "BQ3 401 VIR INST MLLE LISE MERLOT OU M"),
+            deja("P-2", "2026-09-11", 162.0, "Clarisse DELORME", "VIR MLLE DELORME CLARISSE"),
+            deja("P-3", "2026-09-11", 142.0, "Clarisse DELORME", "BQ3 402 VIR MLLE DELORME CLARISSE"),
+            deja("P-4", "2026-11-13", 73.0, "Clémence Bussy", "BQ3 403 VIR INST MME CLEMENCE BUSSY"),
+        ];
+        let r = Rapprochement::calculer_avec(mouvements, factures, None, None, &existants);
+        assert_eq!(statuts(&r), [Statut::DejaSaisi, Statut::AVerifier, Statut::DejaSaisi, Statut::Sur]);
+        assert_eq!(r.statut_facture(0), StatutFacture::SansPaiement, "la ligne de novembre a déjà servi");
+        assert_eq!(factures_de(&r, 1), ["F-2"]);
+        assert_eq!(r.disponible(1), 142.0);
+        assert!(
+            r.lignes[1].explication().contains("P-2 (Clarisse DELORME, 162,00 €) ; reste 142,00 € disponible"),
+            "{}",
+            r.lignes[1].explication()
+        );
+        assert_eq!(factures_de(&r, 3), ["F-3"], "plus d'autre virement identique possible");
+        assert_eq!(r.bilan().deja_saisis, 2);
+        r.dossier(1);
+        let dossier = r.dossier(1);
+        assert!(dossier.contains("446,00 € dont 142,00 € disponibles"), "{dossier}");
+        assert!(!dossier.contains("pièce 401"), "ligne entièrement utilisée : pas candidate");
+    }
+
+    #[test]
+    fn payeur_connu_et_prenom_d_un_autre() {
+        let mouvements = vec![
+            virement(1, "2026-11-16", "FRAIS DE SCOLARITE ANTIA", 182.0),
+            virement(2, "2026-11-09", "VIR INST NICOLAS CHARTON", 138.0),
+            virement(3, "2026-11-02", "VIR INST MELLE PERRET SOLANGE", 134.0),
+            virement(4, "2026-11-02", "VIR LOOS MARTIN", 174.0),
+        ];
+        let novembre = |id: &str, client: &str, reste: f64| FactureARapprocher {
+            date: Some(jour("2026-11-01")),
+            ..facture(id, client, reste)
+        };
+        let factures = vec![
+            novembre("F-1", "BENOIT CHAUVIN", 182.0),
+            novembre("F-2", "Nicolas  Mazet", 20.0),
+            novembre("F-3", "Nicolas CHARTON", 138.0),
+            novembre("F-4", "Solange Perret", 65.0),
+            novembre("F-5", "Arnaud DELON", 69.0),
+            novembre("F-6", "Hermine Vidal", 174.0),
+        ];
+        let existants = [
+            deja("P-1", "2026-09-19", 202.0, "BENOIT CHAUVIN", "ADHESION ET FRAIS SCO ANTIA PAR"),
+            deja("P-2", "2026-10-02", 182.0, "BENOIT CHAUVIN", "FRAIS DE SCOLARITE ANTIA PARADI"),
+            deja("P-3", "2026-09-10", 69.0, "Arnaud DELON", "VIR INST MELLE PERRET SOLANGE"),
+            deja("P-4", "2026-10-20", 59.0, "Arnaud DELON", "VIR INST MELLE PERRET SOLANGE"),
+            deja("P-5", "2026-10-06", 174.0, "Hermine Vidal", "VIR LOOS MARTIN"),
+        ];
+        let r = Rapprochement::calculer_avec(mouvements, factures, None, None, &existants);
+        // Payeur vu deux fois : sûr, avec une note.
+        assert_eq!(factures_de(&r, 0), ["F-1"]);
+        assert_eq!(r.lignes[0].statut, Statut::Sur, "{}", r.lignes[0].explication());
+        assert!(r.lignes[0].notes.iter().any(|n| n.contains("payeur connu : a déjà réglé BENOIT CHAUVIN (2 fois)")));
+        // « Nicolas » désigne Nicolas Charton, pas Nicolas Mazet.
+        assert_eq!(factures_de(&r, 1), ["F-3"]);
+        assert_eq!(r.statut_facture(1), StatutFacture::SansPaiement);
+        // Un virement pour deux factures, l'une au nom absent mais au payeur connu.
+        assert_eq!(factures_de(&r, 2), ["F-4", "F-5"]);
+        assert_eq!(r.lignes[2].statut, Statut::Sur);
+        // Payeur vu une seule fois : à vérifier, en le disant.
+        assert_eq!(factures_de(&r, 3), ["F-6"]);
+        assert_eq!(r.lignes[3].statut, Statut::AVerifier);
+        assert!(r.problemes(5).iter().any(|p| p.contains("ce payeur n'a réglé ce client qu'une fois")));
+    }
+
+    #[test]
+    fn reste_ancien_solde_d_abord() {
+        // 20 € le 20/10 : solde le reste de septembre plutôt qu'un acompte sur novembre.
+        let mouvements = vec![virement(1, "2026-10-20", "VIR INST MME DIDIOT LISON", 20.0)];
+        let factures = vec![
+            FactureARapprocher { date: Some(jour("2026-09-01")), ..facture("F-1", "Lison Didiot", 10.0) },
+            FactureARapprocher { date: Some(jour("2026-11-01")), ..facture("F-2", "Lison Didiot", 134.0) },
+        ];
+        let r = calculer(mouvements, factures);
+        assert_eq!(r.lignes[0].affectations[0], Affectation { facture: 0, montant: 10.0 });
+        assert_eq!(r.statut_facture(0), StatutFacture::AVerifier);
+    }
+
     #[test]
     fn avis_de_l_ia() {
         let mouvements = vec![virement(1, "2026-10-14", "VIR MR NADIR", 1440.0)];
         let mut r = calculer(mouvements, vec![facture("F-1", "Lina Morin", 142.0)]);
         assert!(r.factures_a_verifier().is_empty());
-        assert!(r.dossier(0).contains("Virements candidats (nom ou montant) :\n- aucun"));
+        assert!(r.dossier(0).contains("Virements candidats (nom, payeur connu ou montant) :\n- aucun"));
         r.noter_avis(0, Some("BQ3 401"), Some(142.0), " paiement annuel ");
         let avis = r.avis[0].as_ref().expect("avis");
         assert_eq!(

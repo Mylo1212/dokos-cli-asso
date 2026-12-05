@@ -10,7 +10,7 @@ use dokos_core::date::Date;
 use dokos_core::{Dokos, Transport};
 use dokos_import::modele::ContexteModele;
 use dokos_import::rapprochement::fichier::{self, Options};
-use dokos_import::rapprochement::{Rapprochement, StatutFacture, factures, lire_releve, lire_suivi};
+use dokos_import::rapprochement::{Rapprochement, StatutFacture, existants, factures, lire_releve, lire_suivi};
 use dokos_import::{Cas, Referentiel, lire_fichier};
 
 use crate::erreurs::{ErreurVue, erreur as texte};
@@ -78,8 +78,27 @@ pub fn rapprocher<D: Transport, I: Transport>(
         }
         None => None,
     };
+    // Paiements déjà dans Dokos : sans eux, une ligne déjà importée serait proposée à nouveau.
+    let existants = match existants::lire(dokos, &releve.mouvements) {
+        Ok(p) => p,
+        Err(e) => {
+            avertissements.push(format!(
+                "paiements déjà enregistrés dans Dokos non lus ({}) : des lignes déjà importées peuvent être proposées à nouveau",
+                texte(e).message
+            ));
+            Vec::new()
+        }
+    };
 
-    let mut r = Rapprochement::calculer(releve.mouvements, a_rapprocher, suivi, demande.mois);
+    let mut r = Rapprochement::calculer_avec(releve.mouvements, a_rapprocher, suivi, demande.mois, &existants);
+    let brouillons: Vec<&str> = r.deja.iter().flatten().filter(|s| s.brouillon).map(|s| s.paiement.as_str()).collect();
+    if !brouillons.is_empty() {
+        avertissements.push(format!(
+            "{} paiement(s) en brouillon dans Dokos utilisent déjà des lignes du relevé : à valider ou à supprimer ({})",
+            brouillons.len(),
+            brouillons.join(", ")
+        ));
+    }
     if let Some(ia) = ia {
         let cas = r.factures_a_verifier();
         if cas.len() > AVIS_IA_MAX {
@@ -172,6 +191,7 @@ fn vue(
             non_rapproches: b.non_rapproches,
             autre_mois: b.autre_mois,
             ignores: b.ignores,
+            deja_saisis: b.deja_saisis,
             factures: r.factures.len(),
             factures_reglees: b.factures_reglees,
             factures_a_verifier: b.factures_a_verifier,
@@ -209,8 +229,12 @@ mod tests {
         let dossier = std::env::temp_dir().join(format!("dokos-asso-rapprochement-{}", std::process::id()));
         std::fs::create_dir_all(&dossier).expect("dossier");
         let releve = dossier.join("releve.csv");
-        std::fs::write(&releve, "Date;Libellé;Crédit\n12/10/2026;VIR GARNIER NADEGE;81,00\n13/10/2026;VIR INCONNU;5\n")
-            .expect("relevé");
+        std::fs::write(
+            &releve,
+            "Date;Pièce;Libellé;Crédit\n12/10/2026;495;VIR GARNIER NADEGE;81,00\n13/10/2026;496;VIR INCONNU;5\n\
+             14/10/2026;497;VIR GARNIER NADEGE;81,00\n",
+        )
+        .expect("relevé");
 
         let faux = FauxTransport::new();
         // Référentiel des paiements : factures à régler, puis modes de paiement.
@@ -220,6 +244,12 @@ mod tests {
                 "posting_date": "2026-10-31", "outstanding_amount": 81.0, "currency": "EUR", "company": "Asso"}]}),
         );
         faux.repondre_json(200, &json!({"data": [{"name": "Virement"}]}));
+        // Paiements déjà dans Dokos : la ligne du 14/10 a déjà servi (brouillon).
+        faux.repondre_json(
+            200,
+            &json!({"data": [{"name": "ACC-PAY-9", "docstatus": 0, "posting_date": "2026-10-14", "paid_amount": 81.0,
+                "party": "CUST-1", "party_name": "Nadège Garnier", "reference_no": "497 VIR GARNIER NADEGE"}]}),
+        );
         let jour: Date = "2026-11-03".parse().expect("date");
         let vue = rapprocher(
             &Dokos::new(&faux),
@@ -233,8 +263,13 @@ mod tests {
         )
         .expect("rapprochement");
         assert!(vue.fichier.ends_with("paiements-2026-11-03.xlsx"), "{}", vue.fichier);
-        assert_eq!((vue.bilan.surs, vue.bilan.non_rapproches, vue.bilan.lignes_import), (1, 1, 1));
+        assert_eq!(
+            (vue.bilan.surs, vue.bilan.non_rapproches, vue.bilan.deja_saisis, vue.bilan.lignes_import),
+            (1, 1, 1, 1),
+            "la ligne déjà en brouillon ne fait pas doublon"
+        );
         assert!(vue.factures.is_empty(), "facture réglée : pas listée");
+        assert!(vue.avertissements.iter().any(|a| a.contains("1 paiement(s) en brouillon") && a.contains("ACC-PAY-9")));
         assert_eq!(
             nom_libre(&dossier.join(DOSSIER_RAPPROCHEMENTS), jour).file_name().and_then(|n| n.to_str()),
             Some("paiements-2026-11-03-2.xlsx")

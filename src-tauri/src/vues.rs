@@ -637,6 +637,8 @@ pub struct BilanRapprochementVue {
     pub non_rapproches: usize,
     pub autre_mois: usize,
     pub ignores: usize,
+    /// Lignes entièrement utilisées par des paiements déjà enregistrés dans Dokos.
+    pub deja_saisis: usize,
     pub factures: usize,
     pub factures_reglees: usize,
     pub factures_a_verifier: usize,
