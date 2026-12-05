@@ -10,6 +10,7 @@ import { creerMenu, libelleSection, SECTIONS } from "./navigation";
 import { commandesDeBase, creerPalette } from "./palette";
 import { erreurConfig, initialiserReglages } from "./reglages";
 import { initialiserSuivi } from "./suivi";
+import { creerTutoriel } from "./tutoriel";
 import { initialiserVentes } from "./ventes";
 
 const panneau = (id: Onglet) => document.querySelector<HTMLElement>(`#${id}`)!;
@@ -23,6 +24,7 @@ const constructeurs: Record<Onglet, (p: HTMLElement) => void> = {
   export: initialiserExport,
   suivi: initialiserSuivi,
   reglages: () => {},
+  tutoriel: creerTutoriel,
 };
 const construits = new Set<Onglet>(["reglages"]);
 

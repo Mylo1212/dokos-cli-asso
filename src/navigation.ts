@@ -29,6 +29,7 @@ export const SECTIONS: Section[] = [
   { id: "export", libelle: "Export", icone: "export", groupe: "En nombre", touche: "4", profils: [] },
   { id: "suivi", libelle: "Suivi", icone: "suivi", groupe: "Suivre", touche: "5", profils: [] },
   { id: "reglages", libelle: "Réglages", icone: "reglages", groupe: "pied", touche: "6", profils: [] },
+  { id: "tutoriel", libelle: "Tutoriel", icone: "aide", groupe: "pied", touche: "7", profils: [] },
 ];
 
 export function libelleSection(onglet: Onglet): string {

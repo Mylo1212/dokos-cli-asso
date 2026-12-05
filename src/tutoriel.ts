@@ -1,0 +1,416 @@
+// Onglet Tutoriel : pourquoi tout passe par Excel entre Dokos et Cegid Loop.
+// Excel au centre (on prépare dans un tableau, Dokos Asso vérifie et
+// transmet), les atouts, un avant/après, puis un exemple suivi de bout en
+// bout : le modèle Factures rempli, et les lignes du grand livre qu'il donne
+// une fois les factures validées. Rien n'est lu dans Dokos : les exemples
+// sont fixes.
+
+import { bouton, h, tableau } from "./dom";
+import { ouvrirOnglet, signaler } from "./etat";
+import { icone, type NomIcone } from "./icones";
+
+type Teinte = "dokos" | "excel" | "cegid";
+
+const gras = (texte: string) => h("strong", {}, texte);
+
+/** Pastille colorée qui porte un pictogramme. */
+function vignette(nom: NomIcone, teinte: Teinte, grande = false): HTMLElement {
+  return h("span", { class: `vignette ${teinte}${grande ? " grande" : ""}`, "aria-hidden": "true" }, icone(nom));
+}
+
+// --- Excel au centre ---
+
+function acteur(nom: NomIcone, teinte: Teinte, titre: string, detail: string, central = false): HTMLElement {
+  return h(
+    "div",
+    { class: `hero-acteur ${teinte}${central ? " central" : ""}` },
+    vignette(nom, teinte, central),
+    h("strong", {}, titre),
+    h("span", {}, detail),
+  );
+}
+
+function liaison(...fleches: { sens: "gauche" | "droite"; titre: string; detail: string }[]): HTMLElement {
+  return h(
+    "div",
+    { class: "hero-liaison" },
+    ...fleches.map((f) =>
+      h(
+        "div",
+        { class: `hero-fleche ${f.sens}` },
+        h("span", { class: "trait", "aria-hidden": "true" }, icone("fleche")),
+        h("strong", {}, f.titre),
+        h("span", {}, f.detail),
+      ),
+    ),
+  );
+}
+
+function hero(): HTMLElement {
+  return h(
+    "div",
+    { class: "tuto-hero" },
+    h(
+      "div",
+      { class: "hero-schema" },
+      acteur("base", "dokos", "Dokos", "ventes, clients, paiements"),
+      liaison(
+        { sens: "gauche", titre: "Import", detail: "vos lignes deviennent des documents" },
+        { sens: "droite", titre: "Export", detail: "les écritures sortent en tableau" },
+      ),
+      acteur("tableau", "excel", "Excel", "le format que tout le monde sait remplir, relire et transmettre", true),
+      liaison({ sens: "droite", titre: "Import", detail: "le fichier est déjà au bon format" }),
+      acteur("livre", "cegid", "Cegid Loop", "la comptabilité"),
+    ),
+    h(
+      "p",
+      { class: "hero-message" },
+      "On prépare dans un tableau, ",
+      gras("Dokos Asso vérifie et transmet"),
+      ". Dokos et Cegid Loop ne se parlent pas directement : Excel fait le lien, dans les deux sens.",
+    ),
+  );
+}
+
+// --- Les atouts ---
+
+function atout(nom: NomIcone, titre: string, texte: string): HTMLElement {
+  return h("div", { class: "atout" }, vignette(nom, "excel"), h("h3", {}, titre), h("p", {}, texte));
+}
+
+function atouts(): HTMLElement {
+  return h(
+    "div",
+    { class: "atouts" },
+    atout(
+      "eclair",
+      "Saisir en nombre",
+      "Une ligne par article facturé. Copier-coller, recopier vers le bas : un mois de factures se prépare comme une seule. Jusqu'à 2 000 lignes par import.",
+    ),
+    atout(
+      "liste",
+      "Sans faute de frappe",
+      "Clients, articles, factures à régler, modes de paiement : les listes déroulantes du modèle viennent de votre Dokos.",
+    ),
+    atout(
+      "bouclier",
+      "Vérifié avant d'entrer",
+      "Chaque ligne est contrôlée : client introuvable, doublon, montant trop élevé… Rien n'est créé tant que tout n'est pas prêt.",
+    ),
+    atout(
+      "valider",
+      "Vous gardez la main",
+      "Tout arrive en brouillon dans Dokos. Rien ne compte en comptabilité tant que vous n'avez pas validé.",
+    ),
+    atout(
+      "livre",
+      "Prêt pour Cegid Loop",
+      "Le grand livre sort directement au format d'import : plus de rapport à retravailler, plus de macro, plus de ressaisie.",
+    ),
+    atout(
+      "archive",
+      "Une trace de tout",
+      "Fichiers d'import, résultats et exports restent dans Documents\\Dokos : on sait ce qui a été envoyé, et quand. Un fichier se transmet aussi par mail au comptable.",
+    ),
+  );
+}
+
+// --- Avant / après ---
+
+function comparaison(): HTMLElement {
+  const sans = (texte: string) => h("span", { class: "sans" }, texte);
+  const avec = (texte: string) => h("span", { class: "avec" }, texte);
+  return h(
+    "div",
+    { class: "carte sans-rembourrage" },
+    tableau(
+      ["Pour…", "Sans Excel", "Avec Excel et Dokos Asso"],
+      [
+        [
+          gras("Facturer un mois de prestations"),
+          sans("Un formulaire par facture dans Dokos, client et articles cherchés à chaque fois"),
+          avec("Un tableau rempli, un import : toutes les factures en brouillon"),
+        ],
+        [
+          gras("Enregistrer les paiements reçus"),
+          sans("Chaque paiement créé depuis sa facture, un par un"),
+          avec("Une ligne par facture réglée, un import"),
+        ],
+        [
+          gras("Passer en comptabilité"),
+          sans("Exporter le rapport, passer la macro, remettre en forme, puis importer"),
+          avec("Un clic : le fichier est prêt pour Cegid Loop"),
+        ],
+      ],
+      "comparaison",
+    ),
+  );
+}
+
+// --- Exemple de bout en bout ---
+
+/** Mini-feuille de calcul : lettres de colonnes, numéros de lignes, en-têtes en ligne 1. */
+function feuille(
+  onglet: string,
+  entetes: string[],
+  lignes: { cellules: string[]; groupe?: 1 | 2 }[],
+  options: { listes?: number[]; nombres?: number[] } = {},
+): HTMLElement {
+  const lettres = entetes.map((_, i) => String.fromCharCode(65 + i));
+  const classe = (i: number) =>
+    [options.listes?.includes(i) ? "a-liste" : "", options.nombres?.includes(i) ? "nombre" : ""]
+      .filter(Boolean)
+      .join(" ") || undefined;
+  return h(
+    "div",
+    { class: "feuille" },
+    h(
+      "div",
+      { class: "feuille-defilement" },
+      h(
+        "table",
+        {},
+        h("thead", {}, h("tr", {}, h("th", { class: "coin" }), ...lettres.map((l) => h("th", {}, l)))),
+        h(
+          "tbody",
+          {},
+          h("tr", { class: "entetes" }, h("th", {}, "1"), ...entetes.map((e, i) => h("td", { class: classe(i) }, e))),
+          ...lignes.map((l, n) =>
+            h(
+              "tr",
+              { class: l.groupe ? `groupe-${l.groupe}` : undefined },
+              h("th", {}, String(n + 2)),
+              ...l.cellules.map((c, i) => h("td", { class: classe(i) }, c)),
+            ),
+          ),
+        ),
+      ),
+    ),
+    h("div", { class: "feuille-onglets" }, h("span", { class: "actif" }, onglet)),
+  );
+}
+
+function etapeExemple(
+  numero: number,
+  teinte: Teinte,
+  titre: string,
+  action: HTMLElement | null,
+  ...contenu: Node[]
+): HTMLElement {
+  return h(
+    "div",
+    { class: `exemple-etape ${teinte}` },
+    h(
+      "div",
+      { class: "exemple-titre" },
+      h("span", { class: "exemple-numero" }, String(numero)),
+      h("h3", {}, titre),
+      action,
+    ),
+    ...contenu,
+  );
+}
+
+function passage(texte: string): HTMLElement {
+  return h(
+    "div",
+    { class: "exemple-passage" },
+    h("span", { class: "trait", "aria-hidden": "true" }, icone("fleche")),
+    h("span", {}, texte),
+  );
+}
+
+function exemple(): HTMLElement {
+  const factures = feuille(
+    "Données",
+    ["Client", "Date de facture", "Article", "Quantité", "Prix unitaire HT"],
+    [
+      { cellules: ["Mairie de Crest", "31/10/2026", "REPAS", "25", "6,00"], groupe: 1 },
+      { cellules: ["Mairie de Crest", "31/10/2026", "GOUTER", "25", "2,50"], groupe: 1 },
+      { cellules: ["Collège de Crest", "31/10/2026", "REPAS", "40", "6,00"], groupe: 2 },
+    ],
+    { listes: [0, 2], nombres: [3, 4] },
+  );
+  const grandLivre = feuille(
+    "Grand livre",
+    ["DATE", "JOURNAL", "GENERAL", "AUXILIAIRE", "DEBIT", "CREDIT", "LIBELLE", "REFINTERNE"],
+    [
+      {
+        cellules: ["31/10/2026", "VEN", "411", "ERP", "212,50", "0", "Mairie de Crest", "ACC-SINV-2026-00012"],
+        groupe: 1,
+      },
+      { cellules: ["31/10/2026", "VEN", "706", "", "0", "212,50", "", "ACC-SINV-2026-00012"], groupe: 1 },
+      {
+        cellules: ["31/10/2026", "VEN", "411", "ERP", "240,00", "0", "Collège de Crest", "ACC-SINV-2026-00013"],
+        groupe: 2,
+      },
+      { cellules: ["31/10/2026", "VEN", "706", "", "0", "240,00", "", "ACC-SINV-2026-00013"], groupe: 2 },
+    ],
+    { nombres: [4, 5] },
+  );
+
+  return h(
+    "div",
+    { class: "exemple" },
+    etapeExemple(
+      1,
+      "excel",
+      "Vous remplissez le modèle « Factures »",
+      bouton("Ouvrir Import", "discret", () => ouvrirOnglet("import")),
+      factures,
+      h(
+        "p",
+        { class: "note" },
+        h("span", { class: "legende-liste" }, "▾"),
+        " liste déroulante tirée de votre Dokos. Les lignes qui se suivent avec le même client et la même date forment ",
+        gras("une seule facture"),
+        " : ici, 3 lignes donnent 2 factures (une par couleur).",
+      ),
+    ),
+    passage("Dokos Asso vérifie chaque ligne, puis crée les 2 factures en brouillon dans Dokos"),
+    etapeExemple(
+      2,
+      "dokos",
+      "Vous relisez et validez les factures dans Dokos",
+      bouton("Ouvrir Mes brouillons", "discret", () => ouvrirOnglet("suivi", "suivi-brouillons")),
+      h(
+        "p",
+        { class: "sans-marge" },
+        "C'est la validation qui crée les écritures comptables. Un brouillon n'apparaît jamais dans le grand livre.",
+      ),
+    ),
+    passage("En fin de mois : Export › Grand livre, journal des ventes, période d'octobre"),
+    etapeExemple(
+      3,
+      "excel",
+      "Dokos Asso écrit le fichier pour Cegid Loop",
+      bouton("Ouvrir le grand livre", "discret", () => {
+        ouvrirOnglet("export");
+        signaler("dokos:grand-livre", null);
+      }),
+      grandLivre,
+      h(
+        "p",
+        { class: "note" },
+        "Les mêmes factures, devenues écritures : le client au débit du 411 (auxiliaire ERP), la vente au crédit. Exemple simplifié, sans TVA ; les comptes sont ceux de votre Dokos.",
+      ),
+    ),
+    passage("Vous importez ce fichier dans Cegid Loop"),
+    etapeExemple(
+      4,
+      "cegid",
+      "Les écritures arrivent dans le journal VEN de Cegid Loop",
+      null,
+      h(
+        "p",
+        { class: "sans-marge" },
+        "Les paiements suivent le même chemin : modèle « Paiements », validation dans Dokos, puis grand livre du journal de banque avec le journal ",
+        gras("REC"),
+        ".",
+      ),
+    ),
+  );
+}
+
+// --- Détails pratiques ---
+
+function details(): HTMLElement {
+  return h(
+    "details",
+    { class: "carte tuto-details" },
+    h("summary", {}, "Les détails pratiques"),
+    h("h3", {}, "Quel journal pour quoi ?"),
+    tableau(
+      ["Exporté de Dokos", "Journal du fichier", "Dans Cegid Loop"],
+      [
+        ["Journal des ventes : factures validées", "VEN", "journal des ventes"],
+        ["Journal de banque ou de caisse : paiements validés", "REC", "journal des règlements"],
+      ],
+    ),
+    h("h3", {}, "À retenir"),
+    h(
+      "ul",
+      { class: "tuto-liste" },
+      h(
+        "li",
+        {},
+        gras("Un export par journal et par période."),
+        " Le journal du fichier est écrit sur toutes les lignes.",
+      ),
+      h(
+        "li",
+        {},
+        gras("Une période n'est importée qu'une fois"),
+        " dans Cegid Loop : réimporter le même fichier ferait des écritures en double.",
+      ),
+      h(
+        "li",
+        {},
+        gras("Ordre des imports :"),
+        " clients et articles, puis factures ; les paiements une fois les factures validées.",
+      ),
+      h(
+        "li",
+        {},
+        gras("Contrôle :"),
+        " après l'export, le total des débits égale celui des crédits. Une écriture écartée (compte sans numéro) se corrige dans Dokos avant de refaire l'export.",
+      ),
+      h(
+        "li",
+        {},
+        gras("Première fois :"),
+        " le format d'import de Cegid Loop qui reprend ces colonnes se met en place une fois, avec votre comptable, ainsi que l'auxiliaire ERP du compte 411.",
+      ),
+      h(
+        "li",
+        {},
+        gras("Sens unique :"),
+        " l'application ne se connecte pas à Cegid Loop, elle n'y lit et n'y écrit rien. Elle ne modifie rien dans Dokos à l'export.",
+      ),
+    ),
+    h("h3", {}, "Les colonnes du grand livre"),
+    tableau(
+      ["Colonne", "Contenu"],
+      [
+        ["DATE", "date de comptabilisation (jj/mm/aaaa)"],
+        ["JOURNAL", "VEN ou REC, au choix"],
+        ["GENERAL", "numéro du compte (« 411 - Clients - SLA » → 411)"],
+        ["AUXILIAIRE", "ERP sur le compte 411, vide ailleurs"],
+        ["DEBIT, CREDIT", "montants ; comptes de tiers en valeurs nettes"],
+        ["LIBELLE", "le tiers (client, fournisseur)"],
+        ["REFINTERNE", "le numéro de la pièce dans Dokos"],
+      ],
+    ),
+    h(
+      "p",
+      { class: "note" },
+      "Fichier : ",
+      h("span", { class: "chemin" }, "Documents\\Dokos\\exports\\grand-livre-<journal>-<du>-<au>.xlsx"),
+      ". Écritures annulées et à-nouveaux exclus.",
+    ),
+    h(
+      "div",
+      { class: "actions" },
+      bouton("Ouvrir Réglages", "discret", () => ouvrirOnglet("reglages")),
+    ),
+  );
+}
+
+export function creerTutoriel(panneau: HTMLElement): void {
+  panneau.append(
+    h("h1", {}, "Excel, le trait d'union entre Dokos et Cegid Loop"),
+    h(
+      "p",
+      { class: "sous-titre" },
+      "Pourquoi tout passe par des tableaux, et comment une facture va de votre tableau jusqu'à la comptabilité.",
+    ),
+    hero(),
+    h("h2", { class: "titre-bloc" }, "Pourquoi passer par Excel ?"),
+    atouts(),
+    h("h2", { class: "titre-bloc" }, "Avant, après"),
+    comparaison(),
+    h("h2", { class: "titre-bloc" }, "Une facture de bout en bout"),
+    exemple(),
+    details(),
+  );
+}

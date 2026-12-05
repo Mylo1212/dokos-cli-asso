@@ -77,6 +77,13 @@ export function commandesDeBase(): Commande[] {
       mots: "impayes relance encaisser",
       action: () => ouvrirOnglet("suivi", "suivi-impayes"),
     },
+    {
+      libelle: "Tutoriel : de Dokos à Cegid Loop",
+      groupe: "Aide",
+      icone: "aide",
+      mots: "cegid loop comptabilite schema circuit mode d'emploi import export grand livre",
+      action: () => ouvrirOnglet("tutoriel"),
+    },
     ...SECTIONS.map((s): Commande => ({
       libelle: `Aller à ${s.libelle}`,
       groupe: "Aller à",
