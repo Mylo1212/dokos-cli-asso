@@ -369,9 +369,11 @@ impl<T: Transport> Dokos<T> {
         reponses.iter().map(|r| decoder::<Donnees<D>>(r).map(|d| d.data)).collect()
     }
 
-    /// `POST` générique, réservé aux opérations typées de ce crate.
+    /// `POST` générique, réservé aux opérations typées de ce crate. Délai long :
+    /// Dokos peut prendre plus de 30 s à enregistrer un document (paiement, vente),
+    /// et l'écriture reste faite même si l'appli a déjà abandonné la requête.
     pub(crate) fn creer<D: DeserializeOwned>(&self, doctype: &str, corps: Value) -> Result<D, DokosError> {
-        let reponse: Donnees<D> = self.executer(&Requete::post(chemin_ressource(doctype, None)?, corps))?;
+        let reponse: Donnees<D> = self.executer(&Requete::post(chemin_ressource(doctype, None)?, corps).longue())?;
         Ok(reponse.data)
     }
 
