@@ -941,13 +941,26 @@ pub fn creer<T: Transport>(
     analyse: &Analyse,
     options: &OptionsCreation,
 ) -> Result<Vec<ResultatDocument>, ErreurImport> {
+    creer_avec(dokos, analyse, options, &mut |_, _| {})
+}
+
+/// Comme [`creer`], en signalant l'avancement après chaque document :
+/// `progression(documents traités, documents en tout)`.
+pub fn creer_avec<T: Transport>(
+    dokos: &Dokos<T>,
+    analyse: &Analyse,
+    options: &OptionsCreation,
+    progression: &mut dyn FnMut(usize, usize),
+) -> Result<Vec<ResultatDocument>, ErreurImport> {
     let bloquantes = analyse.lignes_bloquantes();
     if bloquantes > 0 && !options.seulement_prets {
         return Err(ErreurImport::LignesBloquantes(bloquantes));
     }
-    let mut resultats = Vec::with_capacity(analyse.documents.len());
+    let total = analyse.documents.len();
+    let mut resultats = Vec::with_capacity(total);
     let mut arret = false;
-    for document in &analyse.documents {
+    for (i, document) in analyse.documents.iter().enumerate() {
+        progression(i, total);
         let base = |statut: StatutCreation, id: Option<String>, message: String, doctype: &str| ResultatDocument {
             cle: document.cle.clone(),
             libelle: document.libelle.clone(),
@@ -1018,6 +1031,7 @@ pub fn creer<T: Transport>(
             }
         }
     }
+    progression(total, total);
     Ok(resultats)
 }
 

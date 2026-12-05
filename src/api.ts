@@ -1,7 +1,7 @@
 // Appels aux commandes Rust (src-tauri/src/commandes.rs). L'interface
 // n'envoie que des demandes : Rust valide tout et construit les requêtes.
 
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, type Channel } from "@tauri-apps/api/core";
 
 export interface ProfilVue {
   profil: string;
@@ -39,6 +39,13 @@ export interface ArticleVue {
   libelle: string;
   unite: string;
   groupe: string;
+}
+
+/** Avancement d'un traitement long, envoyé par Rust pendant le calcul ; `total` 0 : inconnu. */
+export interface ProgressionVue {
+  etape: string;
+  fait: number;
+  total: number;
 }
 
 /** Erreur structurée renvoyée par les commandes Rust. */
@@ -557,17 +564,26 @@ export const api = {
   choisirFichier: () => invoke<string | null>("choisir_fichier"),
   choisirReleve: () => invoke<string | null>("choisir_releve"),
   modesDePaiement: () => invoke<string[]>("modes_de_paiement"),
-  rapprocherPaiements: (demande: DemandeRapprochement, aujourdhui: string) =>
-    invoke<ResultatRapprochement>("rapprocher_paiements", { demande, aujourdhui }),
-  analyserImport: (casNom: string, chemin: string, choix: ChoixImport[]) =>
-    invoke<AnalyseVue>("analyser_import", { casNom, chemin, choix }),
+  rapprocherPaiements: (demande: DemandeRapprochement, aujourdhui: string, progression: Channel<ProgressionVue>) =>
+    invoke<ResultatRapprochement>("rapprocher_paiements", { demande, aujourdhui, progression }),
+  analyserImport: (casNom: string, chemin: string, choix: ChoixImport[], progression: Channel<ProgressionVue>) =>
+    invoke<AnalyseVue>("analyser_import", { casNom, chemin, choix, progression }),
   creerImport: (
     casNom: string,
     chemin: string,
     choix: ChoixImport[],
     seulementPrets: boolean,
     autoriserDoublon: boolean,
-  ) => invoke<ResultatImportVue>("creer_import", { casNom, chemin, choix, seulementPrets, autoriserDoublon }),
+    progression: Channel<ProgressionVue>,
+  ) =>
+    invoke<ResultatImportVue>("creer_import", {
+      casNom,
+      chemin,
+      choix,
+      seulementPrets,
+      autoriserDoublon,
+      progression,
+    }),
 
   verifierVente: (demande: DemandeVente) => invoke<ApercuVente>("verifier_vente", { demande }),
   creerVente: (demande: DemandeVente, autoriserDoublon: boolean) =>

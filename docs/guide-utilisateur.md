@@ -132,6 +132,9 @@ Quatre cas d'usage : **Factures**, **Paiements**, **Articles** et **Clients**.
    documents prêts » pour créer malgré des lignes à corriger. Un fichier
    résultat (`<nom>.resultat.xlsx`) reprend chaque ligne avec son statut.
 
+Une analyse ou une création qui dure affiche ses étapes, le temps écoulé et,
+pendant la création, une barre « document n sur N ».
+
 - **Factures** : une ligne par article, donc **plusieurs articles par facture**
   en répétant la facture sur plusieurs lignes. Les lignes qui se suivent avec le
   même client, la même date de facture et la même échéance (et la même
@@ -409,7 +412,10 @@ cette étape.
    dernière date notée n'est pas une anomalie.
 4. **Mois réglé** : par défaut, celui de la plupart des factures.
    **Mode de paiement** : celui des paiements créés (« Virement » par défaut).
-5. **Préparer le fichier d'import**.
+5. **Préparer le fichier d'import**. Les étapes s'affichent au fur et à
+   mesure, avec le temps écoulé ; les corrections de l'IA ont leur barre
+   (« facture n sur N ») et peuvent prendre quelques minutes : vous pouvez
+   aller dans les autres onglets en attendant.
 
 Le rapprochement suit des **règles fixes**, sans IA :
 

@@ -4,6 +4,23 @@
 import { api, type AnalyseVue, type CasVue, type ChoixImport, type LigneImportVue } from "./api";
 import { alerte, bouton, caseACocher, h, lienDokos, lienFichier, occupe, tableau } from "./dom";
 import { perimerSuivi, viderListes } from "./donnees";
+import { avecProgression, type EtapeProgression } from "./progression";
+
+const ETAPES_ANALYSE: EtapeProgression[] = [
+  { id: "lecture", libelle: "Lecture du fichier" },
+  { id: "referentiel", libelle: "Référentiel Dokos" },
+  { id: "analyse", libelle: "Analyse des lignes" },
+  { id: "doublons", libelle: "Recherche des doublons" },
+];
+
+const ETAPES_CREATION: EtapeProgression[] = [
+  ...ETAPES_ANALYSE,
+  { id: "creation", libelle: "Création dans Dokos", unite: "document" },
+  { id: "rapport", libelle: "Rapport" },
+];
+
+/** Délai avant d'afficher la progression : une analyse courte ne fait pas clignoter l'écran. */
+const DELAI_PROGRESSION = 400;
 
 /** Demande venue du chatbot ou du rapprochement : un cas, et éventuellement un fichier à analyser. */
 export interface DemandeImport {
@@ -136,7 +153,9 @@ export function initialiserImport(panneau: HTMLElement): void {
         alerte("attention", "À compléter", "Choisissez un cas d'usage et un fichier."),
       );
     const a = await occupe([reanalyser, choisir, creer], zoneAnalyse, () =>
-      api.analyserImport(cas!.nom, chemin!, [...choix.values()]),
+      avecProgression(zoneAnalyse, ETAPES_ANALYSE, { delai: DELAI_PROGRESSION }, (canal) =>
+        api.analyserImport(cas!.nom, chemin!, [...choix.values()], canal),
+      ),
     );
     if (!a) return;
     analyse = a;
@@ -191,12 +210,15 @@ export function initialiserImport(panneau: HTMLElement): void {
     if (!cas || !chemin || !analyse)
       return zoneCreation.replaceChildren(alerte("attention", "À compléter", "Analysez d'abord un fichier."));
     const r = await occupe([creer, reanalyser, choisir], zoneCreation, () =>
-      api.creerImport(
-        cas!.nom,
-        chemin!,
-        [...choix.values()],
-        seulementPrets.input.checked,
-        autoriserDoublon.input.checked,
+      avecProgression(zoneCreation, ETAPES_CREATION, { delai: DELAI_PROGRESSION }, (canal) =>
+        api.creerImport(
+          cas!.nom,
+          chemin!,
+          [...choix.values()],
+          seulementPrets.input.checked,
+          autoriserDoublon.input.checked,
+          canal,
+        ),
       ),
     );
     if (!r) return;

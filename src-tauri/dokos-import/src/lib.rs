@@ -74,7 +74,7 @@ impl From<DokosError> for ErreurImport {
 }
 
 pub use analyse::{
-    Analyse, DocumentPrepare, LigneAnalysee, Options, ResultatDocument, Statut, analyser, creer, verifier,
+    Analyse, DocumentPrepare, LigneAnalysee, Options, ResultatDocument, Statut, analyser, creer, creer_avec, verifier,
 };
 pub use cas::{Cas, Colonne, Genre};
 pub use lecture::{Marque, Tableau, lire_fichier, lire_octets};

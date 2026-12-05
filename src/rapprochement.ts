@@ -15,6 +15,7 @@ import {
   surChangementAssistant,
 } from "./etat";
 import type { DemandeImport } from "./import";
+import { avecProgression, type EtapeProgression } from "./progression";
 import { dossierDe, montant, pluriel } from "./valeurs";
 
 const MOIS = [
@@ -150,27 +151,33 @@ export function creerRapprochement(): HTMLElement {
       zone.replaceChildren(alerte("attention", "À compléter", h("p", {}, "Choisissez d'abord l'extrait de compte.")));
       return;
     }
-    zone.replaceChildren(
-      h(
-        "p",
-        { class: "note sans-marge" },
-        ia.input.checked
-          ? "Lecture du relevé et des factures, puis corrections de l'IA (peut prendre quelques minutes)…"
-          : "Lecture du relevé et des factures dans Dokos…",
-      ),
-    );
+    const avecIa = ia.input.checked;
+    const etapes: EtapeProgression[] = [
+      { id: "releve", libelle: "Lecture du relevé" },
+      { id: "factures", libelle: "Factures à régler dans Dokos" },
+      { id: "existants", libelle: "Paiements déjà enregistrés" },
+      { id: "appariement", libelle: "Appariement" },
+      ...(avecIa ? [{ id: "ia", libelle: "Corrections de l'IA", unite: "facture", ia: true }] : []),
+      { id: "fichier", libelle: "Écriture du fichier" },
+    ];
+    const note = avecIa
+      ? "L'IA peut prendre quelques minutes : vous pouvez continuer dans les autres onglets."
+      : undefined;
     const r = await occupe([preparer], zone, () =>
-      api.rapprocherPaiements(
-        {
-          releve: cheminReleve,
-          factures: factures.chemin(),
-          suivi: suivi.chemin(),
-          mois: mois.value ? Number(mois.value) : null,
-          modeDePaiement: mode.value,
-          inclureAVerifier: inclure.input.checked,
-          ia: ia.input.checked,
-        },
-        aujourdhui(),
+      avecProgression(zone, etapes, { note }, (canal) =>
+        api.rapprocherPaiements(
+          {
+            releve: cheminReleve,
+            factures: factures.chemin(),
+            suivi: suivi.chemin(),
+            mois: mois.value ? Number(mois.value) : null,
+            modeDePaiement: mode.value,
+            inclureAVerifier: inclure.input.checked,
+            ia: avecIa,
+          },
+          aujourdhui(),
+          canal,
+        ),
       ),
     );
     if (r) zone.replaceChildren(...resultat(r));

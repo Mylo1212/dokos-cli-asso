@@ -82,7 +82,7 @@
     --ia-fort: #c4b8f7;
     --ia-doux: #241f3d;
     --ia-bordure: #3a3166;
-  --sur-ia: #16102e;
+    --sur-ia: #16102e;
     --ajout: #1b3326;
     --retrait: #3a1f1d;
     --segments: #0d1110;
@@ -3014,6 +3014,147 @@ table.recus td {
   }
 }
 
+/* --- Progression des traitements longs (rapprochement, import) --- */
+
+.progression {
+  display: grid;
+  gap: 12px;
+  max-width: 560px;
+  padding: 16px 18px;
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon);
+  background: var(--surface);
+  animation: entree var(--duree-entree) var(--courbe) both;
+}
+
+.progression-tete {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.progression-titre {
+  font-weight: 600;
+}
+
+.progression-compte {
+  color: var(--texte-doux);
+  font-variant-numeric: tabular-nums;
+}
+
+.progression-chrono {
+  margin-left: auto;
+  color: var(--texte-doux);
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+
+.progression-piste {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-douce);
+}
+
+.progression-remplissage {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width var(--duree) var(--courbe);
+}
+
+.progression-piste.ia .progression-remplissage {
+  background: var(--ia);
+}
+
+/* Durée inconnue : une bande qui défile au lieu d'un pourcentage. */
+.progression-piste.indeterminee .progression-remplissage {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  animation: defilement 1.3s var(--courbe) infinite;
+}
+
+@keyframes defilement {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(290%);
+  }
+}
+
+.progression-etapes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.92em;
+}
+
+.progression-etape {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--texte-doux);
+}
+
+.progression-etape[data-etat="a-venir"] {
+  opacity: 0.55;
+}
+
+.progression-etape[data-etat="en-cours"] {
+  color: var(--texte);
+  font-weight: 500;
+}
+
+.progression-marque {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--bordure);
+  border-radius: 50%;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.progression-etape[data-etat="fait"] .progression-marque {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--surface);
+}
+
+.progression-etape[data-etat="fait"] .progression-marque::before {
+  content: "✓";
+}
+
+.progression-etape[data-etat="en-cours"] .progression-marque {
+  border-color: var(--accent);
+}
+
+.progression-etape[data-etat="en-cours"] .progression-marque::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pouls 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progression-piste.indeterminee .progression-remplissage {
+    animation: none;
+    width: 100%;
+    opacity: 0.35;
+  }
+}
+
 /* --- Ventes : formulaire et aperçu du document --- */
 
 .ventes-colonnes {
@@ -3164,7 +3305,6 @@ table.recus td {
     position: static;
   }
 }
-
 
 /* --- Mouvement : entrée d'une section, une fois, décalée bloc par bloc --- */
 

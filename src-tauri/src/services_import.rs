@@ -10,7 +10,7 @@ use dokos_import::analyse::{OptionsCreation, StatutCreation, cle_choix};
 use dokos_import::modele::{ContexteModele, nom_fichier_modele};
 use dokos_import::rapport::ecrire_rapport;
 use dokos_import::{
-    Analyse, Cas, Options, Referentiel, Statut, analyser, creer, generer_modele, lire_fichier, verifier,
+    Analyse, Cas, Options, Referentiel, Statut, analyser, creer_avec, generer_modele, lire_fichier, verifier,
 };
 
 use crate::erreurs::{ErreurVue, erreur as texte};
@@ -80,11 +80,16 @@ fn preparer<T: Transport>(
     chemin: &Path,
     societe: Option<&str>,
     choix: &[ChoixImport],
+    progression: &mut dyn FnMut(ProgressionVue),
 ) -> Resultat<Analyse> {
+    progression(ProgressionVue::etape("lecture"));
     let tableau = lire_fichier(chemin).map_err(texte)?;
     tableau.verifier_marque(cas).map_err(texte)?;
+    progression(ProgressionVue::etape("referentiel"));
     let referentiel = Referentiel::lire(dokos, cas).map_err(texte)?;
+    progression(ProgressionVue::etape("analyse"));
     let mut analyse = analyser(dokos, cas, &tableau, &referentiel, &options(societe, choix)).map_err(texte)?;
+    progression(ProgressionVue::etape("doublons"));
     verifier(dokos, &mut analyse).map_err(texte)?;
     Ok(analyse)
 }
@@ -152,8 +157,9 @@ pub fn analyser_un_fichier<T: Transport>(
     chemin: &Path,
     societe: Option<&str>,
     choix: &[ChoixImport],
+    progression: &mut dyn FnMut(ProgressionVue),
 ) -> Resultat<AnalyseVue> {
-    let analyse = preparer(dokos, cas, chemin, societe, choix)?;
+    let analyse = preparer(dokos, cas, chemin, societe, choix, progression)?;
     Ok(vue_analyse(&analyse, chemin))
 }
 
@@ -175,9 +181,15 @@ pub fn executer_un_import<T: Transport>(
     seulement_prets: bool,
     si_doublon: SiDoublon,
     dossier: &Path,
+    progression: &mut dyn FnMut(ProgressionVue),
 ) -> Resultat<ResultatImportVue> {
-    let analyse = preparer(dokos, cas, chemin, societe, choix)?;
-    let resultats = creer(dokos, &analyse, &OptionsCreation { seulement_prets, si_doublon }).map_err(texte)?;
+    let analyse = preparer(dokos, cas, chemin, societe, choix, progression)?;
+    let options = OptionsCreation { seulement_prets, si_doublon };
+    let resultats = creer_avec(dokos, &analyse, &options, &mut |fait, total| {
+        progression(ProgressionVue { etape: "creation", fait, total })
+    })
+    .map_err(texte)?;
+    progression(ProgressionVue::etape("rapport"));
     let rapport = chemin_rapport(dossier, chemin);
     let octets = ecrire_rapport(&analyse, Some(&resultats)).map_err(texte)?;
     std::fs::write(&rapport, octets).map_err(|e| ErreurVue::fichier(format!("{} : {e}", rapport.display())))?;
@@ -247,7 +259,8 @@ mod tests {
         // est ignorée), ce qui donne un import vide mais valide.
         faux.repondre_json(200, &json!({"data": [{"name": "CUST-2", "customer_name": "Mairie de Crest"}]}));
         faux.repondre_json(200, &json!({"data": []}));
-        let analyse = analyser_un_fichier(&dokos, Cas::Factures, &modele, Some("Les Amanins"), &[]).expect("analyse");
+        let analyse = analyser_un_fichier(&dokos, Cas::Factures, &modele, Some("Les Amanins"), &[], &mut |_| {})
+            .expect("analyse");
         assert_eq!(analyse.cas, "factures");
         assert!(analyse.lignes.is_empty());
         assert!(analyse.avertissements.iter().any(|a| a.contains("aucune ligne")));
@@ -255,7 +268,7 @@ mod tests {
         // Un CSV n'a pas de marque : refusé.
         let csv = dossier.join("factures.csv");
         std::fs::write(&csv, "Lot;Client\n;Mairie\n").expect("csv");
-        let erreur = analyser_un_fichier(&dokos, Cas::Factures, &csv, None, &[]).expect_err("sans marque");
+        let erreur = analyser_un_fichier(&dokos, Cas::Factures, &csv, None, &[], &mut |_| {}).expect_err("sans marque");
         assert_eq!(erreur.genre, "fichier");
         let _ = std::fs::remove_dir_all(dossier);
     }
