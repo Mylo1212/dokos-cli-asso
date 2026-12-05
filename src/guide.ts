@@ -168,6 +168,7 @@ const ONGLETS: [RegExp, Onglet][] = [
   [/^import/, "import"],
   [/^export/, "export"],
   [/^suivi/, "suivi"],
+  [/^dons/, "dons"],
   [/^tutoriel/, "tutoriel"],
   [/^premier demarrage|^reglages/, "reglages"],
 ];

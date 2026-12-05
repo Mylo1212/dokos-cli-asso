@@ -18,8 +18,8 @@ use crate::erreurs::{ErreurVue, erreur};
 use crate::services::{self, Resultat};
 use crate::vues::*;
 use crate::{
-    services_catalogue, services_ia, services_import, services_listes, services_modeles, services_rapprochement,
-    services_suivi,
+    services_catalogue, services_dons, services_ia, services_import, services_listes, services_modeles,
+    services_rapprochement, services_suivi,
 };
 
 async fn bloquant<T, F>(f: F) -> Resultat<T>
@@ -440,6 +440,18 @@ pub async fn factures_en_retard(aujourdhui_texte: String) -> Resultat<ImpayesVue
     bloquant(move || {
         let (config, dokos) = connexions::connecter(Profil::Ventes)?;
         services_suivi::impayes(&dokos, &config.url_base(), aujourdhui(&aujourdhui_texte)?)
+    })
+    .await
+}
+
+// --- Dons --------------------------------------------------------------------
+
+/// Reçus fiscaux en brouillon, analysés (profil compta, lecture seule).
+#[tauri::command]
+pub async fn recus_fiscaux() -> Resultat<RecusVue> {
+    bloquant(|| {
+        let (config, dokos) = connexions::connecter(Profil::Compta)?;
+        services_dons::recus(&dokos, &config.url_base())
     })
     .await
 }

@@ -15,6 +15,7 @@ mod connexions;
 mod erreurs;
 mod services;
 mod services_catalogue;
+mod services_dons;
 mod services_ia;
 mod services_import;
 mod services_listes;
@@ -55,6 +56,7 @@ fn main() {
             commandes::mes_brouillons,
             commandes::transformer_document,
             commandes::factures_en_retard,
+            commandes::recus_fiscaux,
             commandes::references_export,
             commandes::listes_exportables,
             commandes::journaux_comptables,

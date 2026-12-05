@@ -49,13 +49,21 @@ pub enum Onglet {
     Import,
     Export,
     Suivi,
+    Dons,
     Reglages,
     Tutoriel,
 }
 
 impl Onglet {
-    pub const TOUS: [Onglet; 6] =
-        [Onglet::Ventes, Onglet::Import, Onglet::Export, Onglet::Suivi, Onglet::Reglages, Onglet::Tutoriel];
+    pub const TOUS: [Onglet; 7] = [
+        Onglet::Ventes,
+        Onglet::Import,
+        Onglet::Export,
+        Onglet::Suivi,
+        Onglet::Dons,
+        Onglet::Reglages,
+        Onglet::Tutoriel,
+    ];
 
     pub fn nom(self) -> &'static str {
         match self {
@@ -63,6 +71,7 @@ impl Onglet {
             Self::Import => "import",
             Self::Export => "export",
             Self::Suivi => "suivi",
+            Self::Dons => "dons",
             Self::Reglages => "reglages",
             Self::Tutoriel => "tutoriel",
         }
@@ -74,6 +83,7 @@ impl Onglet {
             Self::Import => "Import",
             Self::Export => "Export",
             Self::Suivi => "Suivi",
+            Self::Dons => "Dons",
             Self::Reglages => "Réglages",
             Self::Tutoriel => "Tutoriel",
         }
@@ -92,6 +102,9 @@ impl Onglet {
                 "fichier Excel des clients, articles, devis, commandes, factures ou employés, avec filtres ; grand livre d'un journal sur une période, au format d'import de Cegid Loop"
             }
             Self::Suivi => "brouillons en attente, devis → commande → facture, factures en retard",
+            Self::Dons => {
+                "reçus fiscaux à valider (lecture seule) : HelloAsso valide si la référence de transaction est remplie, virements et chèques à vérifier dans le rapprochement bancaire de Cegid Loop, validation dans Dokos ; export des écritures de dons (journal Dons_Adhesions, REC) pour Cegid Loop"
+            }
             Self::Reglages => "adresse de Dokos, clés API par profil, assistant IA, diagnostic",
             Self::Tutoriel => "pas à pas illustré du circuit Dokos → Excel → Cegid Loop",
         }

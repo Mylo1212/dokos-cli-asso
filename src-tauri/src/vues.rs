@@ -273,6 +273,45 @@ pub struct ImpayesVue {
     pub devise: String,
 }
 
+// --- Dons --------------------------------------------------------------------------
+
+/// Reçu fiscal en brouillon et ce qu'il faut en faire.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecuVue {
+    pub id: String,
+    pub lien: String,
+    pub donateur: String,
+    pub email: String,
+    pub date: String,
+    pub montant: f64,
+    pub mode: String,
+    /// `Don` ou `Adhesion` (vide : Don).
+    pub genre: String,
+    pub type_donateur: String,
+    /// État du workflow, tel que Dokos le donne.
+    pub etat_workflow: String,
+    pub reference: String,
+    /// `ne_pas_valider`, `a_verifier`, `verifier_cegid`, `pret`, `rejete`.
+    pub etat: String,
+    pub libelle_etat: String,
+    pub raisons: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecusVue {
+    pub recus: Vec<RecuVue>,
+    pub prets: usize,
+    pub verifier_cegid: usize,
+    pub a_verifier: usize,
+    pub ne_pas_valider: usize,
+    pub rejetes: usize,
+    /// Montant des reçus à valider (rejetés exclus).
+    pub total: f64,
+    pub avertissements: Vec<String>,
+}
+
 // --- Import -----------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

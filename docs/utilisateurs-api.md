@@ -44,14 +44,17 @@ indisponible. L'appli ne crée ni employé ni contrat.
 
 ## Profil `compta`
 
-Facultatif : il ne sert qu'à l'export du grand livre, en lecture seule. Aucun
-droit de création ni de validation.
+Facultatif : il sert à l'export du grand livre et à l'onglet Dons, en lecture
+seule. Aucun droit de création ni de validation : les reçus fiscaux se valident
+dans Dokos, avec un autre compte.
 
 | DocType | Lire | Pourquoi |
 |---|---|---|
 | GL Entry | oui | écritures du journal et de la période |
 | Accounting Journal | oui | liste déroulante des journaux |
 | Account | oui | numéros et types de compte (valeurs nettes des comptes de tiers) |
+| Recus fiscaux | oui | onglet Dons : reçus à valider (et leur structure, pour les champs ajoutés) |
+| Journal Entry | oui (conseillé) | onglet Dons : reçu qui a déjà une écriture (`cheque_no`) ; sans ce droit, ce contrôle est sauté |
 
 (Rôles standard proches : *Accounts User* ou *Auditor*.)
 

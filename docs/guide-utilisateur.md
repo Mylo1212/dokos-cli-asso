@@ -23,7 +23,7 @@ n'est pas sûr : client ou article ambigu, doublon, ligne d'import à corriger.
 
 - **Menu de gauche** : les onglets, rangés par usage. **Accueil** ; *Créer* :
   **Ventes** ; *En nombre* : **Import**, **Export** ;
-  *Suivre* : **Suivi** ; en bas, l'état de la connexion à Dokos, l'**Assistant**,
+  *Suivre* : **Suivi**, **Dons** ; en bas, l'état de la connexion à Dokos, l'**Assistant**,
   les **Réglages** et le **Tutoriel**. Le menu se réduit aux pictogrammes (bouton en haut du
   menu, ou d'office en fenêtre étroite). Un onglet grisé attend sa clé API dans
   Réglages ; le chiffre à côté de Suivi est le nombre de brouillons en attente.
@@ -244,6 +244,36 @@ lecture est affichée à côté.
   validée) créent le document suivant en brouillon.
 - **Factures en retard** : échéance dépassée et solde non nul, par client. La
   relance se fait dans Dokos.
+
+## Dons
+
+L'onglet **Dons** (`Ctrl+8`, profil `compta`) liste les **reçus fiscaux en
+attente de validation** et dit, pour chacun, s'il peut être validé. Il ne
+valide, ne rejette et n'annule rien : la validation se fait dans Dokos, par le
+workflow des reçus (bouton **Ouvrir dans Dokos**, puis l'action
+d'approbation). C'est elle qui crée l'écriture du journal `Dons_Adhesions`.
+
+Chaque reçu reçoit un état :
+
+| État | Pourquoi | Que faire |
+|---|---|---|
+| **prêt à valider** | paiement en ligne (HelloAsso) avec sa référence de transaction | valider dans Dokos |
+| **à vérifier sur Cegid Loop** | virement ou chèque | vérifier dans le rapprochement bancaire de Cegid Loop que le paiement est arrivé, puis valider |
+| **à vérifier** | espèces, don en nature, abandon de frais, titres, mode non précisé | vérifier la caisse ou le justificatif |
+| **ne pas valider** | paiement en ligne **sans** référence, ou validation qui échouerait | voir « À savoir » |
+| **rejeté** | rejeté dans le workflow (rappelé en bas, replié) | rien |
+
+- **HelloAsso** : la référence de transaction (`HA-…`) n'est remplie que si le
+  paiement est allé jusqu'au bout. Sans elle, le donateur n'a pas payé : ne
+  validez pas le reçu.
+- Bloquent aussi la validation (le script comptable la refuserait) :
+  **Adhésion × Entreprise** (aucun compte prévu), abandon de frais d'une
+  entreprise, montant nul, e-mail, adresse ou date du don manquants. Sont
+  signalés en plus : un reçu qui a **déjà une écriture** validée, une
+  **référence partagée** avec un autre reçu.
+- **Exporter les écritures de dons** ouvre Export › Grand livre pré-rempli :
+  journal `Dons_Adhesions`, mois précédent, `REC` dans le fichier, prêt pour
+  Cegid Loop. Ajustez la période puis **Créer le fichier Excel**.
 
 ## Tutoriel : de Dokos à Cegid Loop
 

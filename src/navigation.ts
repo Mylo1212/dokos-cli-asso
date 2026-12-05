@@ -28,6 +28,7 @@ export const SECTIONS: Section[] = [
   { id: "import", libelle: "Import", icone: "import", groupe: "En nombre", touche: "3", profils: [] },
   { id: "export", libelle: "Export", icone: "export", groupe: "En nombre", touche: "4", profils: [] },
   { id: "suivi", libelle: "Suivi", icone: "suivi", groupe: "Suivre", touche: "5", profils: [] },
+  { id: "dons", libelle: "Dons", icone: "don", groupe: "Suivre", touche: "8", profils: ["compta"] },
   { id: "reglages", libelle: "Réglages", icone: "reglages", groupe: "pied", touche: "6", profils: [] },
   { id: "tutoriel", libelle: "Tutoriel", icone: "aide", groupe: "pied", touche: "7", profils: [] },
 ];

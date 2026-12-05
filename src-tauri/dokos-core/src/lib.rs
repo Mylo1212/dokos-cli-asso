@@ -14,6 +14,7 @@ pub mod brouillons;
 pub mod client;
 pub mod clientele;
 pub mod date;
+pub mod dons;
 pub mod doublon;
 pub mod erreur;
 pub mod export;

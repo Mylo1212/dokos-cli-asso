@@ -5,6 +5,7 @@ import { alerte, h } from "./dom";
 import { chargerSuivi, donnees } from "./donnees";
 import { enregistrerPreference, preference, type Onglet } from "./etat";
 import { initialiserImport } from "./import";
+import { initialiserDons } from "./dons";
 import { initialiserExport } from "./export";
 import { creerMenu, libelleSection, SECTIONS } from "./navigation";
 import { commandesDeBase, creerPalette } from "./palette";
@@ -23,6 +24,7 @@ const constructeurs: Record<Onglet, (p: HTMLElement) => void> = {
   import: initialiserImport,
   export: initialiserExport,
   suivi: initialiserSuivi,
+  dons: initialiserDons,
   reglages: () => {},
   tutoriel: creerTutoriel,
 };

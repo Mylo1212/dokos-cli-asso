@@ -5,6 +5,7 @@
 import type { ArticleVue, ClientVue } from "./api";
 import { h } from "./dom";
 import { recherches } from "./donnees";
+import { exporterEcrituresDons } from "./dons";
 import { assistantActif, ouvrirOnglet, signaler } from "./etat";
 import { icone, type NomIcone } from "./icones";
 import { SECTIONS } from "./navigation";
@@ -52,6 +53,20 @@ export function commandesDeBase(): Commande[] {
       icone: "export",
       mots: "liste clients articles factures employes tableau fichier",
       action: () => ouvrirOnglet("export"),
+    },
+    {
+      libelle: "Reçus fiscaux à valider",
+      groupe: "Suivre",
+      icone: "don",
+      mots: "dons recus fiscaux helloasso cerfa approuver valider adhesions",
+      action: () => ouvrirOnglet("dons"),
+    },
+    {
+      libelle: "Exporter les écritures de dons",
+      groupe: "En nombre",
+      icone: "export",
+      mots: "dons recus grand livre dons_adhesions cegid loop rec comptabilite",
+      action: exporterEcrituresDons,
     },
     {
       libelle: "Exporter le grand livre",

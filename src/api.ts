@@ -175,6 +175,34 @@ export interface FactureRetardVue {
   lien: string;
 }
 
+/** Reçu fiscal en brouillon et ce qu'il faut en faire (section Dons). */
+export interface RecuVue {
+  id: string;
+  lien: string;
+  donateur: string;
+  email: string;
+  date: string;
+  montant: number;
+  mode: string;
+  genre: string;
+  typeDonateur: string;
+  /** État du workflow, tel que Dokos le donne. */
+  etatWorkflow: string;
+  reference: string;
+  etat: "ne_pas_valider" | "a_verifier" | "verifier_cegid" | "pret" | "rejete";
+  libelleEtat: string;
+  raisons: string[];
+}
+export interface RecusVue {
+  recus: RecuVue[];
+  prets: number;
+  verifierCegid: number;
+  aVerifier: number;
+  nePasValider: number;
+  rejetes: number;
+  total: number;
+  avertissements: string[];
+}
 export interface ImpayesVue {
   factures: FactureRetardVue[];
   parClient: { client: string; solde: number; nombre: number }[];
@@ -500,6 +528,7 @@ export const api = {
     autoriserDoublon: boolean,
   ) => invoke<{ cree: boolean; document: DocumentVue }>("transformer_document", { genre, source, autoriserDoublon }),
   facturesEnRetard: (aujourdhuiTexte: string) => invoke<ImpayesVue>("factures_en_retard", { aujourdhuiTexte }),
+  recusFiscaux: () => invoke<RecusVue>("recus_fiscaux"),
 
   listesExportables: () => invoke<ListeVue[]>("listes_exportables"),
   journauxComptables: () => invoke<JournalVue[]>("journaux_comptables"),

@@ -2110,6 +2110,64 @@ details.gestion summary {
   font-weight: 500;
 }
 
+/* --- Dons --- */
+
+.titre-avec-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.titre-avec-action h2 {
+  margin: 0;
+}
+
+.puce.compteur-ok {
+  background: var(--succes-doux);
+  color: var(--succes);
+}
+
+.puce.compteur-attention {
+  background: var(--attention-doux);
+  color: var(--attention);
+}
+
+.puce.compteur-erreur {
+  background: var(--erreur-doux);
+  color: var(--erreur);
+}
+
+table.recus td {
+  vertical-align: top;
+}
+
+.etat-recu {
+  white-space: nowrap;
+}
+
+.reference-recu {
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.raisons-recu {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 13px;
+  min-width: 220px;
+}
+
+.recus-rejetes {
+  margin-top: 14px;
+}
+
+.recus-rejetes summary {
+  cursor: pointer;
+  color: var(--texte-doux);
+}
+
 /* --- Import --- */
 
 .cas-liste {

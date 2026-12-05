@@ -8,6 +8,18 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ### Ajouté
 
+- **Onglet Dons** (`Ctrl+8`, profil `compta`, lecture seule) : les reçus
+  fiscaux en attente de validation, chacun avec un état — **prêt** (paiement
+  en ligne HelloAsso dont la référence de transaction est remplie : le paiement
+  est allé jusqu'au bout), **à vérifier sur Cegid Loop** (virement, chèque :
+  rapprochement bancaire), **à vérifier** (espèces, nature, abandon de frais,
+  titres), **ne pas valider** (paiement en ligne sans référence, combinaison
+  sans compte comme Adhésion × Entreprise, montant nul, champ obligatoire vide,
+  écriture déjà liée, référence partagée) — et un lien vers Dokos pour valider.
+  **Exporter les écritures de dons** ouvre le grand livre pré-rempli (journal
+  `Dons_Adhesions`, mois précédent, `REC`). Dans `Ctrl+K` : « Reçus fiscaux à
+  valider », « Exporter les écritures de dons ».
+
 - **Assistant à trois modes** (en haut du panneau, dernier mode retenu) :
   - **Discussion** : explique le fonctionnement du logiciel (onglets, circuit
     Dokos → Excel → Cegid Loop) et pré-remplit en plus **Import** (cas d'usage),
