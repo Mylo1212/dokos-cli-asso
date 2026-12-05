@@ -38,6 +38,8 @@ pub struct LigneRemplie {
     pub valeurs: Vec<String>,
     /// Ligne à relire : surlignée en orange, avec cette remarque en note.
     pub remarque: Option<String>,
+    /// Fond imposé (par exemple violet : ligne changée par l'IA), à la place de l'orange.
+    pub couleur: Option<u32>,
 }
 
 /// Fond des lignes à relire.
@@ -243,7 +245,7 @@ fn donnees(
     }
     for (i, ligne) in lignes.unwrap_or_default().iter().enumerate() {
         let numero = i as u32 + 1;
-        let fond = ligne.remarque.as_ref().map(|_| Color::RGB(COULEUR_A_VERIFIER));
+        let fond = ligne.couleur.or_else(|| ligne.remarque.as_ref().map(|_| COULEUR_A_VERIFIER)).map(Color::RGB);
         for (c, colonne) in colonnes.iter().enumerate() {
             let valeur = ligne.valeurs.get(c).map(String::as_str).unwrap_or_default();
             ecrire_valeur(feuille, numero, c as u16, colonne.genre, valeur, fond)?;

@@ -18,7 +18,7 @@ use crate::services::Resultat;
 use crate::vues::*;
 
 pub const DOSSIER_RAPPROCHEMENTS: &str = "rapprochements";
-/// Cas à vérifier soumis au second avis de l'IA, au plus.
+/// Factures soumises à l'IA (corrections), au plus.
 const AVIS_IA_MAX: usize = 30;
 
 fn chemin(texte: &Option<String>) -> Option<&Path> {
@@ -100,18 +100,21 @@ pub fn rapprocher<D: Transport, I: Transport>(
         ));
     }
     if let Some(ia) = ia {
-        let cas = r.factures_a_verifier();
+        let cas = r.factures_pour_ia();
         if cas.len() > AVIS_IA_MAX {
             avertissements.push(format!(
-                "second avis de l'IA limité aux {AVIS_IA_MAX} premières factures à vérifier sur {}",
+                "corrections de l'IA limitées aux {AVIS_IA_MAX} premières factures sur {}",
                 cas.len()
             ));
         }
         for f in cas.into_iter().take(AVIS_IA_MAX) {
             match avis(ia, &r.dossier(f)) {
-                Ok(a) => r.noter_avis(f, a.piece.as_deref(), a.montant, &a.explication),
+                Ok(a) => {
+                    r.noter_avis(f, a.piece.as_deref(), a.montant, &a.explication);
+                    r.appliquer_avis(f);
+                }
                 Err(e) => {
-                    avertissements.push(format!("second avis de l'IA interrompu : {e}"));
+                    avertissements.push(format!("corrections de l'IA interrompues : {e}"));
                     break;
                 }
             }
@@ -175,6 +178,8 @@ fn vue(
                         montant: a.montant,
                         explication: a.explication.clone(),
                         accord: a.accord,
+                        applique: a.applique,
+                        refus: a.refus.clone(),
                     }),
                 },
             ))
@@ -192,6 +197,7 @@ fn vue(
             autre_mois: b.autre_mois,
             ignores: b.ignores,
             deja_saisis: b.deja_saisis,
+            modifiees_par_ia: b.modifiees_par_ia,
             factures: r.factures.len(),
             factures_reglees: b.factures_reglees,
             factures_a_verifier: b.factures_a_verifier,

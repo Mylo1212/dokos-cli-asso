@@ -389,8 +389,11 @@ cette étape.
    repris de Dokos. Sans fichier : **toutes les factures à régler** de Dokos.
 3. **Suivi de scolarité** (facultatif) : le tableau tenu à la main, une ligne
    par famille (enfants, parents, puis pour chaque mois le montant et la date
-   de réception). Il aide à trancher : quel parent paie quoi, quel mois un
-   virement règle, virement commun à deux parents.
+   de réception). La colonne **Frais scolarité** donne la part mensuelle de
+   chaque parent (« 118/2 » quand ils partagent). Il aide à trancher : quel
+   parent paie quoi, quel mois un virement règle, virement commun à deux
+   parents. Il n'a pas besoin d'être à jour : un virement postérieur à la
+   dernière date notée n'est pas une anomalie.
 4. **Mois réglé** : par défaut, celui de la plupart des factures.
    **Mode de paiement** : celui des paiements créés (« Virement » par défaut).
 5. **Préparer le fichier d'import**.
@@ -408,7 +411,19 @@ Le rapprochement suit des **règles fixes**, sans IA :
 - avec le suivi : chaque virement est rattaché à une famille (nom d'un parent,
   libellés tronqués compris, ou prénom d'un enfant), puis aux montants notés
   dans le suivi à la même date (ou à quelques jours près) ; la facture réglée
-  est celle du parent concerné, pour le mois choisi ;
+  est celle du parent concerné, pour le mois choisi. Un mois noté dont le
+  virement est déjà enregistré dans Dokos est considéré comme expliqué ;
+- un virement de la famille que le suivi n'explique pas (le plus souvent parce
+  qu'il est arrivé après la dernière date notée) peut venir de **l'un ou
+  l'autre parent** : il est réparti sur les factures à régler des deux
+  parents. La répartition dont la somme tombe juste passe d'abord (factures du
+  payeur, puis le moins de factures, puis les plus anciennes) : « SAUZIER
+  134 € » règle les 69 € de M. Sauzier et les 65 € de Mme Imbert. Sinon, les
+  factures les plus anciennes d'abord, dans la limite du virement (le reste
+  est signalé comme une avance possible). C'est **sûr** si le payeur règle au
+  moins une de ses propres factures et que la somme tombe juste ; un virement
+  qui ne règle que les factures de l'autre parent reste à vérifier, sauf si
+  ce payeur l'a déjà réglé deux fois dans Dokos ;
 - sans suivi, ou pour ce que le suivi n'explique pas : nom du client dans le
   libellé et montant égal au reste dû (ou somme exacte de plusieurs factures).
   Un **payeur connu** compte comme le nom : quand le libellé (« FRAIS DE
@@ -439,12 +454,18 @@ réglées en partie, sans paiement). **Ouvrir le fichier** pour le relire ;
 **Importer ce fichier** ouvre Import › Paiements avec le fichier chargé et
 analysé : la création reste à lancer, tout ou rien.
 
-**Second avis de l'IA** (case facultative, assistant actif) : pour chaque
-facture à vérifier (30 au plus), l'IA reçoit son dossier (proposition du
-logiciel, suivi de la famille, virements reçus avec ce qui en est déjà
-enregistré dans Dokos et les payeurs connus) et dit quel virement elle
-retiendrait. Son avis s'affiche à côté (d'accord ou non) et dans le fichier ;
-il **ne change jamais** le rapprochement.
+**Corrections de l'IA** (case facultative, assistant actif) : pour chaque
+facture à vérifier, puis chaque facture sans paiement qu'un virement lié
+encore disponible pourrait régler (30 au plus), l'IA reçoit son dossier
+(proposition du logiciel, suivi de la famille avec la part de chaque parent,
+virements reçus avec ce qui en est déjà enregistré dans Dokos et les payeurs
+connus) et dit quel virement règle la facture, et pour combien. Son avis
+**remplace la proposition** dans le fichier s'il passe des contrôles : la
+pièce existe, n'est pas déjà dans Dokos, est liée au client ou à sa famille,
+le montant ne dépasse ni le reste dû ni ce qui reste disponible sur la pièce.
+Sinon, il s'affiche à côté avec la raison du refus. Les lignes changées par
+l'IA sont en **violet** (onglets Données et Rapprochement, colonne « Origine »
+= IA) et restent **à vérifier**.
 
 ## En cas de problème
 

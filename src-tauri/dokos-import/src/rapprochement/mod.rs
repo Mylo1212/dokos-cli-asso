@@ -13,8 +13,8 @@
 //! - [`fichier`] : classeur produit (modèle Paiements rempli + feuille Rapprochement).
 //!
 //! Rien n'est écrit dans Dokos : l'outil propose, l'utilisateur relit puis
-//! importe le fichier. L'assistant IA ne donne qu'un second avis sur les cas
-//! à vérifier ; il ne modifie jamais le résultat.
+//! importe le fichier. L'assistant IA peut corriger les cas à vérifier, après
+//! des contrôles du logiciel ; ce qu'il change reste à vérifier.
 
 pub mod appariement;
 pub mod existants;

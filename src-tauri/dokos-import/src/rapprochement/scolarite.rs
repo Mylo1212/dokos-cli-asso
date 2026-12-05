@@ -11,9 +11,17 @@
 //!    règle d'abord la facture du parent qui a payé, puis celle de l'autre
 //!    parent s'il n'a rien payé lui-même.
 //!
-//! Ce qui ne colle pas est **signalé** (virements de la famille absents du
-//! suivi, mois noté sans virement, facture sans famille) : la facture est
-//! alors à vérifier, avec la proposition s'il y en a une.
+//! 4. un virement de la famille que le suivi n'explique pas (en particulier
+//!    s'il est postérieur à la dernière date du suivi) est réparti sur les
+//!    factures à régler des **deux parents** : la répartition dont la somme
+//!    tombe juste (factures du payeur d'abord, le moins de factures, les plus
+//!    anciennes), sinon les plus anciennes d'abord dans la limite du montant.
+//!
+//! Le suivi est rapproché de tous les encaissements, y compris ceux déjà
+//! enregistrés dans Dokos : un mois noté dont le virement est déjà saisi est
+//! expliqué. Ce qui ne colle pas est **signalé** (virements de la famille
+//! absents du suivi avant sa dernière date, mois noté sans virement) : la
+//! facture est alors à vérifier, avec la proposition s'il y en a une.
 
 use std::collections::BTreeSet;
 
@@ -21,7 +29,7 @@ use dokos_core::date::Date;
 use dokos_core::recherche::normaliser;
 
 use super::factures::FactureARapprocher;
-use super::noms::{mot_correspond, mots};
+use super::noms::{mot_correspond, mots, mots_retrouves};
 use super::releve::Mouvement;
 use super::suivi::{Famille, MontantSuivi};
 use super::{date_courte, de, euros, nom_du_mois};
@@ -31,6 +39,10 @@ pub const TOLERANCE_JOURS: i64 = 5;
 /// Virements d'une même date essayés dans tous les ordres, au plus.
 const VIREMENTS_PAR_DATE_MAX: usize = 6;
 const TOLERANCE: f64 = 0.005;
+/// Factures d'une famille essayées pour une répartition exacte, au plus.
+const FACTURES_FAMILLE_MAX: usize = 8;
+/// Factures réglées par un même virement de la famille, au plus.
+const FACTURES_PAR_VIREMENT_MAX: usize = 4;
 
 /// Virement retenu pour un montant du suivi.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -48,6 +60,20 @@ pub struct Proposition {
     pub montant: f64,
 }
 
+/// Virement de la famille absent du suivi, réparti sur ses factures (règle 4).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Familiale {
+    pub famille: usize,
+    /// Somme des factures égale au montant disponible.
+    pub exacte: bool,
+    /// Une autre répartition exacte, aussi bonne, concernait d'autres clients.
+    pub ambigue: bool,
+    /// Virement postérieur à la dernière date du suivi : son absence est normale.
+    pub posterieure: bool,
+    /// Part du virement restée sans facture.
+    pub excedent: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ResultatSuivi {
     /// Famille reconnue dans le libellé de chaque mouvement.
@@ -60,24 +86,41 @@ pub struct ResultatSuivi {
     pub propositions: Vec<Option<Proposition>>,
     /// Par facture : ce qui empêche d'être sûr.
     pub raisons: Vec<Vec<String>>,
+    /// Par mouvement : répartition sur les factures de la famille (règle 4).
+    pub familiales: Vec<Option<Familiale>>,
 }
 
-/// `actifs` : mouvements à considérer (les encaissements).
+/// Ce que le rapprochement par le suivi reçoit du relevé.
+pub struct Encaissements<'a> {
+    /// Montants d'origine du relevé.
+    pub mouvements: &'a [Mouvement],
+    /// Par mouvement : montant encore disponible (0 pour une ligne hors jeu).
+    pub disponibles: &'a [f64],
+    /// Par mouvement : encaissement, déjà enregistré dans Dokos ou non. Ce
+    /// sont les virements que le suivi peut décrire.
+    pub encaissements: &'a [bool],
+}
+
 pub fn rapprocher(
-    mouvements: &[Mouvement],
-    actifs: &[bool],
+    e: &Encaissements<'_>,
     factures: &[FactureARapprocher],
     familles: &[Famille],
     mois: u8,
+    derniere_date: Option<Date>,
 ) -> ResultatSuivi {
-    let familles_mouvements: Vec<Option<usize>> =
-        mouvements
-            .iter()
-            .enumerate()
-            .map(|(m, mv)| {
-                if actifs.get(m).copied().unwrap_or(false) { famille_du_virement(&mv.libelle, familles) } else { None }
-            })
-            .collect();
+    let mouvements = e.mouvements;
+    let disponible = |m: usize| e.disponibles.get(m).copied().unwrap_or(0.0);
+    let familles_mouvements: Vec<Option<usize>> = mouvements
+        .iter()
+        .enumerate()
+        .map(|(m, mv)| {
+            if e.encaissements.get(m).copied().unwrap_or(false) {
+                famille_du_virement(&mv.libelle, familles)
+            } else {
+                None
+            }
+        })
+        .collect();
     let virements: Vec<Vec<usize>> = (0..familles.len())
         .map(|fi| (0..mouvements.len()).filter(|&m| familles_mouvements[m] == Some(fi)).collect())
         .collect();
@@ -88,6 +131,9 @@ pub fn rapprocher(
 
     let mut propositions = vec![None; factures.len()];
     let mut raisons = vec![Vec::new(); factures.len()];
+    // Part de chaque virement déjà proposée.
+    let mut utilise = vec![0.0; mouvements.len()];
+    let posterieur = |m: usize| derniere_date.is_none_or(|d| mouvements[m].date > d);
     for (fi, famille) in familles.iter().enumerate() {
         let parent_de = |fa: usize| familles_factures[fa].filter(|&(g, _)| g == fi).map(|(_, p)| p);
         let de_la_famille: Vec<usize> = (0..factures.len()).filter(|&fa| parent_de(fa).is_some()).collect();
@@ -99,8 +145,8 @@ pub fn rapprocher(
         for &i in &du_mois {
             let Some(lien) = liens[fi][i] else { continue };
             let s = &famille.montants[i];
-            let v = &mouvements[lien.mouvement];
-            let mut reste = if lien.approx { v.montant } else { s.montant.min(v.montant) };
+            let libre = disponible(lien.mouvement) - utilise[lien.mouvement];
+            let mut reste = if lien.approx { libre } else { s.montant.min(libre) };
             // D'abord la facture du parent qui a payé, puis celle de l'autre parent s'il n'a rien payé.
             let cibles = de_la_famille
                 .iter()
@@ -112,13 +158,16 @@ pub fn rapprocher(
                 }
                 let part = arrondi(factures[fa].reste_du.min(reste));
                 reste -= part;
+                utilise[lien.mouvement] += part;
                 propositions[fa] = Some(Proposition { mouvement: lien.mouvement, montant: part });
             }
         }
         let expliques: BTreeSet<usize> = liens[fi].iter().flatten().map(|l| l.mouvement).collect();
+        // Absents du suivi avant sa dernière date : une anomalie (après, il n'est pas encore à jour ;
+        // une ligne entièrement saisie dans Dokos est expliquée par Dokos).
         let orphelins: Vec<String> = virements[fi]
             .iter()
-            .filter(|&&m| !expliques.contains(&m))
+            .filter(|&&m| !expliques.contains(&m) && disponible(m) > TOLERANCE && !posterieur(m))
             .map(|&m| {
                 let v = &mouvements[m];
                 format!("{} {} du {} ({})", v.journal, v.piece, date_courte(v.date), euros(v.montant))
@@ -135,12 +184,96 @@ pub fn rapprocher(
             }
         }
     }
-    for (fa, famille) in familles_factures.iter().enumerate() {
-        if famille.is_none() {
-            raisons[fa].push("facture non rattachée à une famille du suivi".to_owned());
+    // Règle 4 : virements de la famille que le suivi n'explique pas, par date.
+    let mut familiales = vec![None; mouvements.len()];
+    let mut orphelins: Vec<usize> = (0..mouvements.len())
+        .filter(|&m| familles_mouvements[m].is_some())
+        .filter(|&m| !liens.iter().flatten().flatten().any(|l| l.mouvement == m))
+        .filter(|&m| disponible(m) - utilise[m] > TOLERANCE)
+        .collect();
+    orphelins.sort_by_key(|&m| (mouvements[m].date, m));
+    for m in orphelins {
+        let Some(fi) = familles_mouvements[m] else { continue };
+        let mut candidates: Vec<usize> = (0..factures.len())
+            .filter(|&fa| familles_factures[fa].is_some_and(|(g, _)| g == fi))
+            .filter(|&fa| propositions[fa].is_none() && factures[fa].reste_du > TOLERANCE)
+            .collect();
+        if candidates.is_empty() {
+            continue;
+        }
+        let du_libelle = mots(&mouvements[m].libelle);
+        let siens: Vec<bool> =
+            (0..factures.len()).map(|fa| mots_retrouves(&mots(&factures[fa].nom_client), &du_libelle) > 0).collect();
+        // Factures du payeur d'abord, puis les plus anciennes.
+        candidates.sort_by_key(|&fa| (!siens[fa], factures[fa].date, fa));
+        candidates.truncate(FACTURES_FAMILLE_MAX);
+        let montant = disponible(m) - utilise[m];
+        let (parts, exacte, ambigue) = match repartition_exacte(&candidates, factures, &siens, montant) {
+            Some((choix, ambigue)) => (choix.iter().map(|&fa| (fa, factures[fa].reste_du)).collect(), true, ambigue),
+            None => {
+                // Les plus anciennes d'abord, dans la limite du montant.
+                let mut par_date = candidates.clone();
+                par_date.sort_by_key(|&fa| (factures[fa].date, fa));
+                let mut reste = montant;
+                let mut parts = Vec::new();
+                for fa in par_date {
+                    if reste <= TOLERANCE {
+                        break;
+                    }
+                    let part = arrondi(factures[fa].reste_du.min(reste));
+                    reste -= part;
+                    parts.push((fa, part));
+                }
+                (parts, false, false)
+            }
+        };
+        let affecte: f64 = parts.iter().map(|&(_, p)| p).sum();
+        for (fa, part) in parts {
+            utilise[m] += part;
+            propositions[fa] = Some(Proposition { mouvement: m, montant: part });
+        }
+        familiales[m] = Some(Familiale {
+            famille: fi,
+            exacte,
+            ambigue,
+            posterieure: posterieur(m),
+            excedent: arrondi((montant - affecte).max(0.0)),
+        });
+    }
+    ResultatSuivi { familles_mouvements, familles_factures, liens, propositions, raisons, familiales }
+}
+
+/// Factures dont les restes dus font exactement `montant` : celle qui compte
+/// le plus de factures du payeur, puis le moins de factures, puis les plus
+/// anciennes (`candidates` est déjà dans cet ordre). Ambiguë si une autre
+/// répartition aussi bonne concerne d'autres clients.
+fn repartition_exacte(
+    candidates: &[usize],
+    factures: &[FactureARapprocher],
+    siens: &[bool],
+    montant: f64,
+) -> Option<(Vec<usize>, bool)> {
+    type Cle = (usize, std::cmp::Reverse<usize>, std::cmp::Reverse<usize>);
+    let mut meilleures: Vec<(Cle, Vec<usize>)> = Vec::new();
+    for taille in 1..=candidates.len().min(FACTURES_PAR_VIREMENT_MAX) {
+        for choix in combinaisons(candidates.len(), taille) {
+            let somme: f64 = choix.iter().map(|&i| factures[candidates[i]].reste_du).sum();
+            if (somme - montant).abs() > TOLERANCE {
+                continue;
+            }
+            let du_payeur = choix.iter().filter(|&&i| siens[candidates[i]]).count();
+            let cle = (du_payeur, std::cmp::Reverse(taille), std::cmp::Reverse(choix.iter().sum::<usize>()));
+            meilleures.push((cle, choix.iter().map(|&i| candidates[i]).collect()));
         }
     }
-    ResultatSuivi { familles_mouvements, familles_factures, liens, propositions, raisons }
+    meilleures.sort_by(|a, b| b.0.cmp(&a.0));
+    let (cle, choix) = meilleures.first()?.clone();
+    let clients = |v: &[usize]| -> BTreeSet<String> { v.iter().map(|&fa| factures[fa].client.clone()).collect() };
+    let ambigue = meilleures
+        .iter()
+        .skip(1)
+        .any(|(c, autre)| c.0 == cle.0 && c.1 == cle.1 && clients(autre) != clients(&choix));
+    Some((choix, ambigue))
 }
 
 fn arrondi(v: f64) -> f64 {
@@ -357,11 +490,15 @@ mod tests {
     }
 
     fn facture(id: &str, nom: &str, reste: f64) -> FactureARapprocher {
+        facture_du(id, nom, reste, "2026-10-31")
+    }
+
+    fn facture_du(id: &str, nom: &str, reste: f64, date: &str) -> FactureARapprocher {
         FactureARapprocher {
             id: id.into(),
             client: nom.into(),
             nom_client: nom.into(),
-            date: Some(jour("2026-10-31")),
+            date: Some(jour(date)),
             reste_du: reste,
         }
     }
@@ -370,7 +507,10 @@ mod tests {
         Famille {
             ligne: 2,
             enfants: enfants.into(),
-            parents: parents.iter().map(|(p, n)| Parent { prenom: (*p).into(), nom: (*n).into() }).collect(),
+            parents: parents
+                .iter()
+                .map(|(p, n)| Parent { prenom: (*p).into(), nom: (*n).into(), part: None })
+                .collect(),
             montants: montants
                 .iter()
                 .map(|&(parent, mois, montant, date)| MontantSuivi { parent, mois, montant, date: jour(date) })
@@ -380,6 +520,23 @@ mod tests {
 
     fn proposition(r: &ResultatSuivi, mouvements: &[Mouvement], fa: usize) -> Option<(String, f64)> {
         r.propositions[fa].map(|p| (mouvements[p.mouvement].piece.clone(), p.montant))
+    }
+
+    /// `disponibles` : montant libre de chaque ligne (`None` : tout le virement ;
+    /// 0 : déjà entièrement saisi dans Dokos). Toutes sont des encaissements.
+    fn calculer(
+        mouvements: &[Mouvement],
+        disponibles: &[Option<f64>],
+        factures: &[FactureARapprocher],
+        familles: &[Famille],
+        mois: u8,
+        derniere_date: &str,
+    ) -> ResultatSuivi {
+        let libres: Vec<f64> =
+            mouvements.iter().zip(disponibles).map(|(m, d)| d.unwrap_or(m.montant)).collect();
+        let encaissements = vec![true; mouvements.len()];
+        let e = Encaissements { mouvements, disponibles: &libres, encaissements: &encaissements };
+        rapprocher(&e, factures, familles, mois, Some(jour(derniere_date)))
     }
 
     #[test]
@@ -412,7 +569,7 @@ mod tests {
             virement(560, "2026-11-14", "VIR INST MME FONTANEL CLARA", 124.0),
         ];
         let factures = [facture("F-1", "Yves BRASSAC", 59.0), facture("F-2", "Clara Fontanel", 65.0)];
-        let r = rapprocher(&mouvements, &[true, true], &factures, &familles, 10);
+        let r = calculer(&mouvements, &[None, None], &factures, &familles, 10, "2026-11-30");
         assert_eq!(proposition(&r, &mouvements, 0), Some(("509".into(), 59.0)));
         assert_eq!(proposition(&r, &mouvements, 1), Some(("509".into(), 65.0)));
         assert!(r.raisons.iter().all(Vec::is_empty), "{:?}", r.raisons);
@@ -433,12 +590,16 @@ mod tests {
         ];
         let factures =
             [facture("F-1", "Jeanne DUVERNOY", 81.0), facture("F-2", "Paul ROUX", 70.0), facture("F-3", "Nul", 5.0)];
-        let r = rapprocher(&mouvements, &[true, true], &factures, &familles, 10);
+        // Suivi tenu jusqu'au 31/10 : le virement du 20/10 aurait dû y être.
+        let r = calculer(&mouvements, &[None, None], &factures, &familles, 10, "2026-10-31");
         assert_eq!(proposition(&r, &mouvements, 0), Some(("480".into(), 81.0)));
         assert_eq!(r.raisons[0], ["virements de la famille absents du suivi : BQ3 507 du 20/10/2026 (130,00 €)"]);
         assert_eq!(proposition(&r, &mouvements, 1), None);
         assert_eq!(r.raisons[1], ["montant d'octobre noté dans le suivi sans virement correspondant"]);
-        assert_eq!(r.raisons[2], ["facture non rattachée à une famille du suivi"]);
+        assert!(r.raisons[2].is_empty(), "une facture sans famille n'est pas une anomalie du suivi");
+        // Suivi arrêté au 06/10 : le virement du 20/10 n'y est pas encore, ce n'est pas une anomalie.
+        let r = calculer(&mouvements, &[None, None], &factures, &familles, 10, "2026-10-06");
+        assert!(r.raisons[0].is_empty(), "{:?}", r.raisons[0]);
     }
 
     #[test]
@@ -453,10 +614,88 @@ mod tests {
             virement(400, "2026-09-05", "VIR FONTANEL ANNEE", 290.0),
             virement(401, "2026-09-05", "VIR FONTANEL ANNEE", 290.0),
         ];
-        let r = rapprocher(&mouvements, &[true, false], &[facture("F-1", "Clara Fontanel", 100.0)], &familles, 10);
+        let libres = [290.0, 290.0];
+        let e = Encaissements { mouvements: &mouvements, disponibles: &libres, encaissements: &[true, false] };
+        let r = rapprocher(&e, &[facture("F-1", "Clara Fontanel", 100.0)], &familles, 10, None);
         assert_eq!(r.familles_mouvements, [Some(0), None]);
         assert_eq!(proposition(&r, &mouvements, 0), Some(("400".into(), 100.0)));
         assert!(r.liens[0].iter().all(|l| l.is_some_and(|l| l.approx)));
+    }
+
+    #[test]
+    fn mois_deja_saisi_dans_dokos() {
+        // Novembre noté le 16/11 ; le virement est déjà enregistré dans Dokos (rien de disponible) :
+        // le mois est expliqué, le reste d'adhésion n'a pas de virement.
+        let familles = [famille("Luce", &[("Anne", "GARCIN")], &[(0, 11, 63.0, "2026-11-16")])];
+        let mouvements = [virement(581, "2026-11-16", "VIR MME GARCIN ANNE", 63.0)];
+        let factures = [facture("F-1", "ANNE GARCIN", 10.0)];
+        let r = calculer(&mouvements, &[Some(0.0)], &factures, &familles, 11, "2026-11-18");
+        assert_eq!(r.familles_mouvements, [Some(0)]);
+        assert!(r.raisons[0].is_empty(), "{:?}", r.raisons[0]);
+        assert_eq!(proposition(&r, &mouvements, 0), None);
+        assert_eq!(r.familiales, [None]);
+    }
+
+    #[test]
+    fn virement_de_l_autre_parent_apres_le_suivi() {
+        // Rien de noté pour la famille ; le second parent paie trois mois d'un coup, avec une avance.
+        let familles = [famille("Gaia", &[("Dorota", "WALCZAK"), ("David", "LEREBOURS")], &[])];
+        let mouvements = [virement(593, "2026-11-24", "VIR MONSIEUR DAVID LEREBOURS", 616.0)];
+        let factures = [
+            facture_du("F-11", "Dorota WALCZAK", 154.0, "2026-11-30"),
+            facture_du("F-9", "Dorota WALCZAK", 174.0, "2026-09-30"),
+            facture_du("F-10", "Dorota WALCZAK", 154.0, "2026-10-31"),
+        ];
+        let r = calculer(&mouvements, &[None], &factures, &familles, 11, "2026-11-18");
+        assert_eq!(proposition(&r, &mouvements, 1), Some(("593".into(), 174.0)));
+        assert_eq!(proposition(&r, &mouvements, 2), Some(("593".into(), 154.0)));
+        assert_eq!(proposition(&r, &mouvements, 0), Some(("593".into(), 154.0)));
+        assert_eq!(
+            r.familiales[0],
+            Some(Familiale { famille: 0, exacte: false, ambigue: false, posterieure: true, excedent: 134.0 })
+        );
+        assert!(r.raisons.iter().all(Vec::is_empty), "{:?}", r.raisons);
+    }
+
+    #[test]
+    fn un_parent_paie_pour_les_deux() {
+        let familles = [famille("Mélanie", &[("Sonia", "IMBERT"), ("Jean-Philippe", "SAUZIER")], &[])];
+        let mouvements = [virement(610, "2026-12-01", "VIR INST MONSIEUR SAUZIER HENRI", 134.0)];
+        let factures = [facture("F-1", "Sonia IMBERT", 65.0), facture("F-2", "Henri Jean-Philippe Sauzier", 69.0)];
+        let r = calculer(&mouvements, &[None], &factures, &familles, 11, "2026-11-18");
+        assert_eq!(proposition(&r, &mouvements, 0), Some(("610".into(), 65.0)));
+        assert_eq!(proposition(&r, &mouvements, 1), Some(("610".into(), 69.0)));
+        assert!(r.familiales[0].is_some_and(|f| f.exacte && !f.ambigue && f.excedent == 0.0));
+    }
+
+    #[test]
+    fn deux_mois_puis_l_adhesion_par_l_autre_parent() {
+        let familles = [famille("Maël", &[("Virginie", "MICHEL"), ("Romain", "LACHARNAY")], &[])];
+        let mouvements = [
+            virement(595, "2026-11-24", "VIR INST M LACHARNAY ROMAIN", 680.0),
+            virement(596, "2026-11-24", "VIR INST M LACHARNAY ROMAIN", 20.0),
+        ];
+        let factures = [
+            facture_du("F-9", "Virginie Michel", 20.0, "2026-09-30"),
+            facture_du("F-10", "Virginie Michel", 340.0, "2026-10-31"),
+            facture_du("F-11", "Virginie Michel", 340.0, "2026-11-30"),
+        ];
+        let r = calculer(&mouvements, &[None, None], &factures, &familles, 11, "2026-11-18");
+        assert_eq!(proposition(&r, &mouvements, 0), Some(("596".into(), 20.0)));
+        assert_eq!(proposition(&r, &mouvements, 1), Some(("595".into(), 340.0)));
+        assert_eq!(proposition(&r, &mouvements, 2), Some(("595".into(), 340.0)));
+        assert!(r.familiales.iter().all(|f| f.is_some_and(|f| f.exacte)));
+    }
+
+    #[test]
+    fn repartition_ambigue_entre_parents() {
+        // 59 € sans nom de parent : la facture de l'un ou de l'autre.
+        let familles = [famille("Alma", &[("Aurélia", "GAULTIER"), ("Khwezi", "STRYDOM")], &[])];
+        let mouvements = [virement(700, "2026-11-25", "FRAIS SCOLARITE ALMA", 59.0)];
+        let factures = [facture("F-1", "Aurélia GAULTIER", 59.0), facture("F-2", "Khwezi STRYDOM", 59.0)];
+        let r = calculer(&mouvements, &[None], &factures, &familles, 11, "2026-11-18");
+        assert_eq!(proposition(&r, &mouvements, 0), Some(("700".into(), 59.0)));
+        assert!(r.familiales[0].is_some_and(|f| f.exacte && f.ambigue));
     }
 
     #[test]

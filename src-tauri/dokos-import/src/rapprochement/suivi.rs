@@ -5,8 +5,10 @@
 //! suivante), « Adhésion » et un nom de mois par colonne (« Septembre »,
 //! « Octobre »…), chacun suivi d'une colonne « Date ». Une famille commence à
 //! la ligne qui porte le prénom de l'enfant ; chaque ligne est un parent avec,
-//! pour chaque mois, le montant reçu et sa date. Les lignes de totaux du bas
-//! (Bilan, Total, Manquant…) sont ignorées.
+//! pour chaque mois, le montant reçu et sa date. La colonne « Frais
+//! scolarité » donne la part mensuelle attendue de chaque parent (« 118/2 »
+//! quand les deux parents partagent). Les lignes de totaux du bas (Bilan,
+//! Total, Manquant…) sont ignorées.
 
 use std::path::Path;
 
@@ -37,10 +39,12 @@ const MOIS: [&str; 12] = [
     "decembre",
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Parent {
     pub prenom: String,
     pub nom: String,
+    /// Part mensuelle attendue de ce parent (colonne « Frais scolarité »).
+    pub part: Option<f64>,
 }
 
 /// Un montant noté dans le suivi : adhésion ou mois, reçu à une date.
@@ -70,6 +74,7 @@ impl Famille {
             .iter()
             .enumerate()
             .map(|(i, p)| {
+                let part = p.part.map(|v| format!(" (part mensuelle {})", euros(v))).unwrap_or_default();
                 let versements = self
                     .montants
                     .iter()
@@ -77,7 +82,7 @@ impl Famille {
                     .map(|m| format!("{} {} reçu le {}", libelle_mois(m.mois), euros(m.montant), date_courte(m.date)))
                     .collect::<Vec<_>>();
                 format!(
-                    "- {} {} : {}",
+                    "- {} {}{part} : {}",
                     p.prenom,
                     p.nom,
                     if versements.is_empty() { "rien de noté".to_owned() } else { versements.join(", ") }
@@ -102,6 +107,9 @@ pub fn mois_depuis_nom(texte: &str) -> Option<u8> {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Suivi {
     pub familles: Vec<Famille>,
+    /// Date la plus récente notée dans le suivi : les virements postérieurs
+    /// n'y sont pas encore, ce n'est pas une anomalie.
+    pub derniere_date: Option<Date>,
     /// Le tableau en texte compact (une ligne par rangée, cellules séparées par « | »), borné.
     pub texte: String,
     pub avertissements: Vec<String>,
@@ -123,6 +131,8 @@ pub fn lire_suivi(chemin: &Path) -> Result<Suivi, ErreurImport> {
 struct Colonnes {
     enfant: usize,
     prenom: usize,
+    /// Colonne « Frais scolarité » : part mensuelle de chaque parent.
+    part: Option<usize>,
     mois: Vec<(u8, usize, usize)>,
 }
 
@@ -130,6 +140,7 @@ fn colonnes(entetes: &[String]) -> Option<Colonnes> {
     let h: Vec<String> = entetes.iter().map(|e| normaliser(e)).collect();
     let enfant = h.iter().position(|e| e.contains("enfant"))?;
     let prenom = h.iter().position(|e| e.contains("parent"))?;
+    let part = h.iter().position(|e| e.contains("frais"));
     let date_apres = |i: usize| (i + 1..=i + 3).find(|&j| h.get(j).is_some_and(|e| e == "date")).unwrap_or(i + 1);
     let mut mois = Vec::new();
     for (i, e) in h.iter().enumerate() {
@@ -139,7 +150,7 @@ fn colonnes(entetes: &[String]) -> Option<Colonnes> {
             mois.push((m, i, date_apres(i)));
         }
     }
-    (!mois.is_empty()).then_some(Colonnes { enfant, prenom, mois })
+    (!mois.is_empty()).then_some(Colonnes { enfant, prenom, part, mois })
 }
 
 pub fn depuis_tableau(tableau: &Tableau) -> Suivi {
@@ -173,7 +184,8 @@ pub fn depuis_tableau(tableau: &Tableau) -> Suivi {
             continue;
         }
         let parent = famille.parents.len();
-        famille.parents.push(Parent { prenom: cellule(rangee, c.prenom), nom });
+        let part = c.part.and_then(|i| nombre(&cellule(rangee, i))).filter(|v| *v > 0.005);
+        famille.parents.push(Parent { prenom: cellule(rangee, c.prenom), nom, part });
         for &(mois, col_montant, col_date) in &c.mois {
             let montant = nombre(&cellule(rangee, col_montant)).filter(|m| m.abs() > 0.005);
             let date = cellule(rangee, col_date).split_whitespace().next().and_then(|d| d.parse::<Date>().ok());
@@ -182,6 +194,7 @@ pub fn depuis_tableau(tableau: &Tableau) -> Suivi {
             }
         }
     }
+    suivi.derniere_date = suivi.familles.iter().flat_map(|f| &f.montants).map(|m| m.date).max();
     suivi
 }
 
@@ -281,8 +294,8 @@ mod tests {
         assert_eq!(
             lou.parents,
             [
-                Parent { prenom: "Clara".into(), nom: "FONTANEL".into() },
-                Parent { prenom: "Yves".into(), nom: "BRASSAC".into() }
+                Parent { prenom: "Clara".into(), nom: "FONTANEL".into(), part: Some(174.0) },
+                Parent { prenom: "Yves".into(), nom: "BRASSAC".into(), part: None }
             ]
         );
         // Octobre : montant en colonne J, date en colonne L (la colonne K vide est sautée).
@@ -292,7 +305,13 @@ mod tests {
         let anouk = &suivi.familles[1];
         assert_eq!(anouk.parents.len(), 2, "« - » n'est pas un parent ; les totaux sont ignorés");
         assert_eq!(anouk.montants.iter().filter(|m| m.parent == 1).count(), 1, "adhésion seule");
-        assert!(anouk.resume().contains("- Jeanne DUVERNOY : adhésion 20,00 € reçu le 10/09/2026"));
+        assert!(
+            anouk.resume().contains("- Jeanne DUVERNOY (part mensuelle 65,00 €) : adhésion 20,00 € reçu le 10/09/2026"),
+            "{}",
+            anouk.resume()
+        );
+        assert_eq!(anouk.parents[1].part, Some(69.0));
+        assert_eq!(suivi.derniere_date, Some("2026-11-06".parse().expect("date")));
         assert!(suivi.texte.starts_with("Prénom enfant | Niveau"));
         assert_eq!(mois_depuis_nom("Décembre"), Some(12));
     }

@@ -458,6 +458,8 @@ export interface BilanRapprochement {
   ignores: number;
   /** Lignes entièrement utilisées par des paiements déjà enregistrés dans Dokos. */
   dejaSaisis: number;
+  /** Factures dont l'affectation a été changée par l'IA (en violet dans le fichier). */
+  modifieesParIa: number;
   factures: number;
   facturesReglees: number;
   facturesAVerifier: number;
@@ -476,7 +478,15 @@ export interface FactureRapprochee {
   affecte: number;
   pieces: string[];
   problemes: string[];
-  avis: { piece: string | null; montant: number | null; explication: string; accord: boolean } | null;
+  avis: {
+    piece: string | null;
+    montant: number | null;
+    explication: string;
+    accord: boolean;
+    /** L'avis a remplacé la proposition dans le fichier. */
+    applique: boolean;
+    refus: string | null;
+  } | null;
 }
 
 export interface ResultatRapprochement {

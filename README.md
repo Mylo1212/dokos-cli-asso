@@ -105,9 +105,10 @@ Un panneau **Assistant**, à droite de chaque onglet, a trois modes.
   rapprocher (facultatif : sinon toutes celles à régler) + suivi de scolarité
   (facultatif) → `Documents\Dokos\rapprochements\paiements-<date>.xlsx`, le
   modèle Paiements rempli (lignes à vérifier en orange) et une feuille
-  « Rapprochement ». Des règles fixes rapprochent ; l'IA, si on le demande, ne
-  donne qu'un **second avis** par facture à vérifier, sans rien changer. Rien
-  n'est écrit dans Dokos : on importe ensuite le fichier dans Import › Paiements.
+  « Rapprochement ». Des règles fixes rapprochent ; l'IA, si on le demande,
+  corrige les factures à vérifier après des contrôles automatiques (lignes
+  changées en **violet**, toujours à vérifier). Rien n'est écrit dans Dokos :
+  on importe ensuite le fichier dans Import › Paiements.
 
 - **Réglages › Assistant IA** : adresse (par défaut `http://mac-studio:8080`,
   nom Tailscale), modèle (par défaut `qwen3.6-35b-a3b`), clé API Open WebUI

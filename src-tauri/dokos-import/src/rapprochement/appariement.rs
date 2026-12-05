@@ -11,8 +11,15 @@
 //!
 //! Sans suivi, un rapprochement n'est **sûr** que si le nom est dans le
 //! libellé, le montant exact et le virement du mois de la facture. Avec le
-//! suivi, ce que le moteur par nom et montant propose est toujours **à
-//! vérifier**. Chaque doute est écrit en clair.
+//! suivi, un virement de la famille réparti exactement sur ses factures est
+//! sûr si le payeur règle au moins une des siennes (ou s'il a déjà réglé
+//! deux fois l'autre parent) ; ce que le moteur par nom et montant propose
+//! hors du suivi est toujours **à vérifier**. Chaque doute est écrit en clair.
+//!
+//! L'avis de l'IA peut ensuite remplacer une proposition, après des
+//! contrôles (virement lié à la famille ou au client, montant disponible,
+//! reste dû) : la facture est alors marquée « modifiée par l'IA » et reste à
+//! vérifier.
 //!
 //! Les paiements déjà enregistrés dans Dokos passent avant tout : la part
 //! d'une ligne qu'ils ont utilisée n'est plus disponible, et une ligne
@@ -135,8 +142,9 @@ impl LigneRapprochee {
     }
 }
 
-/// Second avis de l'assistant IA sur une facture à vérifier. Il est montré à
-/// côté de la proposition ; il ne la remplace jamais.
+/// Avis de l'assistant IA sur une facture à vérifier. Montré à côté de la
+/// proposition ; appliqué au fichier s'il passe les contrôles
+/// ([`Rapprochement::appliquer_avis`]).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AvisIa {
     /// Pièce du virement retenu par l'IA (aucune : pas de virement qui convienne).
@@ -145,6 +153,10 @@ pub struct AvisIa {
     pub explication: String,
     /// L'IA retient la même pièce que la proposition.
     pub accord: bool,
+    /// L'avis a remplacé la proposition du logiciel.
+    pub applique: bool,
+    /// Pourquoi l'avis n'a pas été appliqué (contrôle refusé).
+    pub refus: Option<String>,
 }
 
 /// Compteurs pour l'affichage.
@@ -160,6 +172,8 @@ pub struct Bilan {
     pub factures_a_verifier: usize,
     pub factures_partielles: usize,
     pub factures_sans_paiement: usize,
+    /// Factures dont l'affectation a été changée par l'IA.
+    pub modifiees_par_ia: usize,
     pub montant_affecte: f64,
 }
 
@@ -183,6 +197,8 @@ pub struct Rapprochement {
     pub notes_factures: Vec<Vec<String>>,
     /// Par facture : second avis de l'assistant IA, s'il a été demandé.
     pub avis: Vec<Option<AvisIa>>,
+    /// Par facture : affectation changée par l'IA (lignes en violet dans le fichier).
+    pub modifiees_par_ia: Vec<bool>,
     /// Par mouvement : paiements de Dokos qui l'utilisent déjà.
     pub deja: Vec<Vec<DejaSaisi>>,
     /// Par mouvement : clients que ce payeur a déjà réglés.
@@ -333,7 +349,13 @@ impl Rapprochement {
         let mut resultat_suivi = None;
         match (&suivi, mois) {
             (Some(s), Some(mois)) if !s.familles.is_empty() => {
-                let r = scolarite::rapprocher(&disponibles, &etat.actives, &factures, &s.familles, mois);
+                let libres: Vec<f64> =
+                    (0..disponibles.len()).map(|m| if etat.actives[m] { disponibles[m].montant } else { 0.0 }).collect();
+                let encaissements: Vec<bool> = (0..disponibles.len())
+                    .map(|m| etat.actives[m] || etat.lignes[m].statut == Statut::DejaSaisi)
+                    .collect();
+                let e = scolarite::Encaissements { mouvements: &mouvements, disponibles: &libres, encaissements: &encaissements };
+                let r = scolarite::rapprocher(&e, &factures, &s.familles, mois, s.derniere_date);
                 etat.suivre(&r, s, mois);
                 etat.hors_suivi = true;
                 resultat_suivi = Some(r);
@@ -367,6 +389,7 @@ impl Rapprochement {
             familles_factures,
             notes_factures,
             avis: vec![None; n],
+            modifiees_par_ia: vec![false; n],
             deja,
             payeurs,
             avertissements,
@@ -448,6 +471,8 @@ impl Rapprochement {
                 montant: montant.filter(|m| m.is_finite()),
                 explication: explication.trim().chars().take(500).collect(),
                 accord,
+                applique: false,
+                refus: None,
             });
         }
     }
@@ -492,33 +517,19 @@ impl Rapprochement {
             "Proposition du logiciel : {}.\n",
             if propositions.is_empty() { "aucune".to_owned() } else { propositions.join(", ") }
         ));
-        let (titre, mut candidats): (&str, Vec<usize>) = match (famille, &self.suivi) {
-            (Some((fi, _)), Some(suivi)) => {
-                let fam = &suivi.familles[fi];
-                texte.push_str(&format!(
-                    "\nSuivi de scolarité de la famille (enfant : {}), saisi à la main (peut contenir des erreurs ou un décalage de mois) :\n{}\n",
-                    fam.enfants,
-                    fam.resume()
-                ));
-                let de_la_famille = (0..self.mouvements.len())
-                    .filter(|&m| self.familles_mouvements.get(m) == Some(&Some(fi)))
-                    .collect();
-                ("Virements reçus de cette famille", de_la_famille)
-            }
-            _ => {
-                let nom = mots(&facture.nom_client);
-                let candidats = (0..self.mouvements.len())
-                    .filter(|&m| !matches!(self.lignes[m].statut, Statut::Ignore | Statut::DejaSaisi))
-                    .filter(|&m| {
-                        mots_retrouves(&nom, &mots(&self.mouvements[m].libelle)) > 0
-                            || self.payeur_connu(m, f).is_some()
-                            || (self.disponible(m) - facture.reste_du).abs() < TOLERANCE
-                    })
-                    .take(CANDIDATS_IA_MAX)
-                    .collect();
-                ("Virements candidats (nom, payeur connu ou montant)", candidats)
-            }
-        };
+        if let (Some((fi, _)), Some(suivi)) = (famille, &self.suivi) {
+            let fam = &suivi.familles[fi];
+            texte.push_str(&format!(
+                "\nSuivi de scolarité de la famille (enfant : {}), saisi à la main (peut contenir des erreurs ou un décalage de mois{}) :\n{}\n",
+                fam.enfants,
+                suivi
+                    .derniere_date
+                    .map(|d| format!(" ; tenu jusqu'au {}", date_courte(d)))
+                    .unwrap_or_default(),
+                fam.resume()
+            ));
+        }
+        let (titre, mut candidats) = self.candidats(f);
         candidats.sort_by_key(|&m| (self.mouvements[m].date, m));
         texte.push_str(&format!("\n{titre} :\n"));
         if candidats.is_empty() {
@@ -561,6 +572,137 @@ impl Rapprochement {
         texte
     }
 
+    /// Virements à montrer pour la facture `f` : ceux de sa famille (avec le
+    /// suivi), sinon ceux qui citent son nom, dont le payeur l'a déjà réglée
+    /// ou dont le montant disponible égale son reste dû.
+    fn candidats(&self, f: usize) -> (&'static str, Vec<usize>) {
+        match self.famille_de_facture(f) {
+            Some(fi) if self.suivi.is_some() => {
+                let de_la_famille =
+                    (0..self.mouvements.len()).filter(|&m| self.familles_mouvements.get(m) == Some(&Some(fi))).collect();
+                ("Virements reçus de cette famille (l'un ou l'autre parent)", de_la_famille)
+            }
+            _ => {
+                let reste_du = self.factures[f].reste_du;
+                let candidats = (0..self.mouvements.len())
+                    .filter(|&m| !matches!(self.lignes[m].statut, Statut::Ignore | Statut::DejaSaisi))
+                    .filter(|&m| self.lie(m, f) || (self.disponible(m) - reste_du).abs() < TOLERANCE)
+                    .take(CANDIDATS_IA_MAX)
+                    .collect();
+                ("Virements candidats (nom, payeur connu ou montant)", candidats)
+            }
+        }
+    }
+
+    fn famille_de_facture(&self, f: usize) -> Option<usize> {
+        self.familles_factures.get(f).copied().flatten().map(|(fi, _)| fi)
+    }
+
+    /// La ligne `m` peut concerner la facture `f` : même famille du suivi,
+    /// nom du client dans le libellé, ou payeur qui l'a déjà réglé.
+    fn lie(&self, m: usize, f: usize) -> bool {
+        let meme_famille = self
+            .famille_de_facture(f)
+            .is_some_and(|fi| self.familles_mouvements.get(m).copied().flatten() == Some(fi));
+        meme_famille
+            || mots_retrouves(&mots(&self.factures[f].nom_client), &mots(&self.mouvements[m].libelle)) > 0
+            || self.payeur_connu(m, f).is_some()
+    }
+
+    /// Part de la ligne `m` qui n'est ni dans Dokos ni affectée ici.
+    pub fn restant(&self, m: usize) -> f64 {
+        arrondi(self.disponible(m) - self.lignes[m].montant_affecte()).max(0.0)
+    }
+
+    /// Factures à soumettre à l'IA : à vérifier, puis sans paiement (ou en
+    /// partie) qu'un virement lié encore disponible pourrait régler.
+    pub fn factures_pour_ia(&self) -> Vec<usize> {
+        let mut liste = self.factures_a_verifier();
+        liste.extend((0..self.factures.len()).filter(|&f| {
+            matches!(self.statut_facture(f), StatutFacture::SansPaiement | StatutFacture::Partielle)
+                && (0..self.mouvements.len()).any(|m| {
+                    !matches!(self.lignes[m].statut, Statut::Ignore | Statut::DejaSaisi)
+                        && self.restant(m) > TOLERANCE
+                        && self.lie(m, f)
+                })
+        }));
+        liste
+    }
+
+    /// Applique l'avis de l'IA sur la facture `f` s'il passe les contrôles :
+    /// virement connu et lié à la famille ou au client, montant disponible,
+    /// pas plus que le reste dû. La proposition du logiciel est remplacée et
+    /// la ligne reste à vérifier. Renvoie vrai si le fichier change.
+    pub fn appliquer_avis(&mut self, f: usize) -> bool {
+        let Some(avis) = self.avis.get(f).cloned().flatten() else { return false };
+        let actuelles: Vec<usize> = self.lignes_de(f);
+        let id = self.factures[f].id.clone();
+        let cible = match &avis.piece {
+            None => None,
+            Some(piece) => match self.controler_avis(f, piece, avis.montant) {
+                Ok(cible) => Some(cible),
+                Err(refus) => {
+                    if let Some(Some(a)) = self.avis.get_mut(f) {
+                        a.refus = Some(refus);
+                    }
+                    return false;
+                }
+            },
+        };
+        let inchange = match cible {
+            None => actuelles.is_empty(),
+            Some((m, montant)) => actuelles == [m] && (self.part(m, f) - montant).abs() < TOLERANCE,
+        };
+        if inchange {
+            return false;
+        }
+        for m in actuelles {
+            let ligne = &mut self.lignes[m];
+            ligne.affectations.retain(|a| a.facture != f);
+            if ligne.affectations.is_empty() {
+                ligne.statut = Statut::NonRapproche;
+                ligne.raisons.push(format!("{id} : proposition retirée par l'IA"));
+            } else {
+                ligne.statut = Statut::AVerifier;
+                ligne.raisons.push(format!("{id} : répartition changée par l'IA"));
+            }
+        }
+        if let Some((m, montant)) = cible {
+            let ligne = &mut self.lignes[m];
+            ligne.affectations.push(Affectation { facture: f, montant: arrondi(montant) });
+            ligne.statut = Statut::AVerifier;
+            ligne.raisons.push(format!("{id} : affecté par l'IA — {}", avis.explication));
+        }
+        self.modifiees_par_ia[f] = true;
+        if let Some(Some(a)) = self.avis.get_mut(f) {
+            a.applique = true;
+        }
+        true
+    }
+
+    /// Ligne et montant retenus par l'IA, ou la raison du refus.
+    fn controler_avis(&self, f: usize, piece: &str, montant: Option<f64>) -> Result<(usize, f64), String> {
+        let m = (0..self.mouvements.len())
+            .find(|&m| self.mouvements[m].piece == piece && !matches!(self.lignes[m].statut, Statut::Ignore))
+            .ok_or_else(|| format!("pièce {piece} absente du relevé"))?;
+        if self.lignes[m].statut == Statut::DejaSaisi {
+            return Err(format!("pièce {piece} déjà entièrement enregistrée dans Dokos"));
+        }
+        if !self.lie(m, f) {
+            return Err(format!("pièce {piece} sans lien avec ce client ni sa famille"));
+        }
+        let montant = montant.filter(|v| *v > TOLERANCE).ok_or_else(|| "montant absent".to_owned())?;
+        let reste_du = self.factures[f].reste_du;
+        if montant > reste_du + TOLERANCE {
+            return Err(format!("{} dépasse le reste dû ({})", euros(montant), euros(reste_du)));
+        }
+        let libre = self.restant(m) + self.part(m, f);
+        if montant > libre + TOLERANCE {
+            return Err(format!("{} dépasse ce qui reste disponible sur la pièce {piece} ({})", euros(montant), euros(libre)));
+        }
+        Ok((m, montant))
+    }
+
     /// Le payeur de la ligne `m` a déjà réglé le client de la facture `f`.
     pub fn payeur_connu(&self, m: usize, f: usize) -> Option<&Payeur> {
         let client = &self.factures[f].client;
@@ -589,6 +731,7 @@ impl Rapprochement {
                 StatutFacture::SansPaiement => bilan.factures_sans_paiement += 1,
             }
         }
+        bilan.modifiees_par_ia = self.modifiees_par_ia.iter().filter(|&&m| m).count();
         bilan
     }
 }
@@ -778,18 +921,23 @@ impl<'a> Etat<'a> {
                     .collect();
                 self.lignes[m].suivi = Some(format!("suivi (enfant {}) : {}", famille.enfants, parts.join(", ")));
             }
+            let posterieur = suivi.derniere_date.is_none_or(|d| c.mouvements[m].date > d);
             if !self.lignes[m].affectations.is_empty() {
+                let mut raisons = match r.familiales[m] {
+                    Some(fam) => self.raisons_familiale(m, &fam, suivi),
+                    None => Vec::new(),
+                };
                 let douteuses: Vec<usize> = self.lignes[m]
                     .affectations
                     .iter()
                     .map(|a| a.facture)
                     .filter(|&f| !r.raisons[f].is_empty())
                     .collect();
-                self.lignes[m].statut = if douteuses.is_empty() { Statut::Sur } else { Statut::AVerifier };
                 for f in douteuses {
-                    let texte = format!("{} : {}", c.factures[f].id, r.raisons[f].join(" ; "));
-                    self.lignes[m].raisons.push(texte);
+                    raisons.push(format!("{} : {}", c.factures[f].id, r.raisons[f].join(" ; ")));
                 }
+                self.lignes[m].statut = if raisons.is_empty() { Statut::Sur } else { Statut::AVerifier };
+                self.lignes[m].raisons.extend(raisons);
             } else if !usage.is_empty() {
                 self.reservees[m] = true;
                 if usage.iter().all(|u| u.2 != mois) {
@@ -799,12 +947,72 @@ impl<'a> Etat<'a> {
                     self.lignes[m].raisons.push(texte);
                 }
             } else if let Some(fi) = r.familles_mouvements[m] {
-                let texte = format!("famille {} : virement absent du suivi", de(&suivi.familles[fi].enfants));
+                let texte = format!(
+                    "famille {} : virement {} ; aucune facture de la famille à régler",
+                    de(&suivi.familles[fi].enfants),
+                    if posterieur { "postérieur au suivi" } else { "absent du suivi" }
+                );
                 self.lignes[m].raisons.push(texte);
             } else {
                 self.lignes[m].raisons.push("aucune famille du suivi reconnue dans le libellé".to_owned());
             }
         }
+    }
+
+    /// Virement de la famille réparti sur ses factures (règle 4 du suivi) :
+    /// note sur son origine, et ce qui empêche d'être sûr.
+    fn raisons_familiale(&mut self, m: usize, fam: &scolarite::Familiale, suivi: &Suivi) -> Vec<String> {
+        let c = self.c;
+        let enfants = de(&suivi.familles[fam.famille].enfants);
+        let mut raisons = Vec::new();
+        if fam.posterieure {
+            let jusqua = suivi.derniere_date.map(|d| format!(", tenu jusqu'au {}", date_courte(d))).unwrap_or_default();
+            self.lignes[m].suivi =
+                Some(format!("famille {enfants} : virement postérieur au suivi{jusqua}, réparti sur ses factures"));
+        } else {
+            raisons.push(format!("famille {enfants} : virement absent du suivi"));
+        }
+        if fam.ambigue {
+            raisons.push("une autre répartition entre les factures des parents était possible".to_owned());
+        }
+        let affectations = self.lignes[m].affectations.clone();
+        if fam.excedent > TOLERANCE {
+            raisons.push(format!(
+                "virement de {} pour {} affecté(s) : {} non affecté(s) (avance ?)",
+                euros(c.mouvements[m].montant),
+                euros(affectations.iter().map(|a| a.montant).sum::<f64>()),
+                euros(fam.excedent)
+            ));
+        }
+        for a in &affectations {
+            let facture = &c.factures[a.facture];
+            if a.montant < facture.reste_du - TOLERANCE {
+                raisons.push(format!(
+                    "{} : paiement partiel, {} sur un reste dû de {}",
+                    facture.id,
+                    euros(a.montant),
+                    euros(facture.reste_du)
+                ));
+            }
+        }
+        // Le payeur règle au moins une de ses factures : les autres sont celles de l'autre parent.
+        if !affectations.iter().any(|a| c.nom_reconnu_directement(m, a.facture)) {
+            for a in &affectations {
+                let facture = &c.factures[a.facture];
+                match c.payeur(m, a.facture) {
+                    Some(p) if p.fois >= PAYEUR_SUR => {}
+                    Some(_) => raisons.push(format!(
+                        "{} : payé par l'autre parent (« {} » absent du libellé) ; ce payeur ne l'a réglé qu'une fois",
+                        facture.id, facture.nom_client
+                    )),
+                    None => raisons.push(format!(
+                        "{} : payé par l'autre parent (« {} » absent du libellé)",
+                        facture.id, facture.nom_client
+                    )),
+                }
+            }
+        }
+        raisons
     }
 
     /// Étape 1 : nom et montant exacts.
@@ -1129,7 +1337,7 @@ mod tests {
 
     #[test]
     fn avec_le_suivi() {
-        let parent = |prenom: &str, nom: &str| Parent { prenom: prenom.into(), nom: nom.into() };
+        let parent = |prenom: &str, nom: &str| Parent { prenom: prenom.into(), nom: nom.into(), part: None };
         let montant = |parent, mois, montant, date: &str| MontantSuivi { parent, mois, montant, date: jour(date) };
         let suivi = Suivi {
             familles: vec![
@@ -1150,6 +1358,8 @@ mod tests {
                     montants: vec![montant(0, 10, 81.0, "2026-10-06")],
                 },
             ],
+            // Tenu jusqu'au 31/10 : un virement d'octobre absent est une anomalie.
+            derniere_date: Some(jour("2026-10-31")),
             ..Suivi::default()
         };
         let mouvements = vec![
@@ -1176,7 +1386,10 @@ mod tests {
             Some("suivi (enfant Lou) : octobre de Clara FONTANEL, octobre de Yves BRASSAC")
         );
         assert!(r.lignes[2].raisons.iter().any(|t| t.contains("absents du suivi : BQ3 404 du 21/10/2026")));
-        assert_eq!(r.lignes[3].raisons, ["famille d'Anouk : virement absent du suivi"]);
+        assert_eq!(
+            r.lignes[3].raisons,
+            ["famille d'Anouk : virement absent du suivi ; aucune facture de la famille à régler"]
+        );
         // Facture sans famille : le moteur par nom et montant propose, à vérifier.
         assert_eq!(factures_de(&r, 4), ["F-4"]);
         assert!(r.lignes[4].raisons.iter().any(|t| t.contains("le suivi ne l'explique pas")));
@@ -1189,6 +1402,101 @@ mod tests {
         assert!(dossier.contains("- Jeanne DUVERNOY : octobre 81,00 € reçu le 06/10/2026"), "{dossier}");
         assert!(dossier.contains("Proposition du logiciel : pièce 403 du 06/10/2026 pour 81,00 €."), "{dossier}");
         assert!(dossier.contains("- pièce 404 | 21/10/2026 | VIR DUVERNOY JEANNE | 130,00 € | non rapproché"));
+    }
+
+    /// Suivi tenu jusqu'au 18/11 ; virements de fin novembre, payés par l'un ou l'autre parent.
+    fn apres_le_suivi() -> Rapprochement {
+        let parent = |prenom: &str, nom: &str, part: Option<f64>| Parent { prenom: prenom.into(), nom: nom.into(), part };
+        let famille = |ligne, enfants: &str, parents| Famille { ligne, enfants: enfants.into(), parents, montants: vec![] };
+        let mut gaia = famille(2, "Gaia", vec![parent("Dorota", "WALCZAK", Some(154.0)), parent("David", "LEREBOURS", None)]);
+        gaia.montants.push(MontantSuivi { parent: 0, mois: 9, montant: 154.0, date: jour("2026-11-18") });
+        let suivi = Suivi {
+            familles: vec![
+                famille(4, "Mélanie", vec![parent("Sonia", "IMBERT", Some(65.0)), parent("Jean-Philippe", "SAUZIER", Some(69.0))]),
+                gaia,
+                famille(6, "Alma", vec![parent("Aurélia", "GAULTIER", Some(59.0)), parent("Khwezi", "STRYDOM", Some(59.0))]),
+            ],
+            derniere_date: Some(jour("2026-11-18")),
+            ..Suivi::default()
+        };
+        let mouvements = vec![
+            virement(193, "2026-11-24", "VIR MONSIEUR DAVID LEREBOURS", 616.0),
+            virement(194, "2026-11-24", "VIR INST M. STRYDOM KHWEZI", 118.0),
+            virement(210, "2026-12-01", "VIR INST MONSIEUR SAUZIER HENRI", 134.0),
+        ];
+        let du = |id: &str, nom: &str, reste: f64, date: &str| FactureARapprocher {
+            id: id.into(),
+            client: nom.into(),
+            nom_client: nom.into(),
+            date: Some(jour(date)),
+            reste_du: reste,
+        };
+        let factures = vec![
+            du("IMB-11", "Sonia IMBERT", 65.0, "2026-11-30"),
+            du("SAU-11", "Henri Jean-Philippe Sauzier", 69.0, "2026-11-30"),
+            du("WAL-9", "Dorota WALCZAK", 174.0, "2026-09-30"),
+            du("WAL-10", "Dorota WALCZAK", 154.0, "2026-10-31"),
+            du("WAL-11", "Dorota WALCZAK", 154.0, "2026-11-30"),
+            du("STR-10", "Khwezi STRYDOM", 59.0, "2026-10-31"),
+            du("STR-11", "Khwezi STRYDOM", 59.0, "2026-11-30"),
+        ];
+        Rapprochement::calculer(mouvements, factures, Some(suivi), Some(11))
+    }
+
+    #[test]
+    fn l_un_ou_l_autre_parent() {
+        let r = apres_le_suivi();
+        assert_eq!(statuts(&r), [Statut::AVerifier, Statut::Sur, Statut::Sur]);
+        // Le second parent règle les trois mois de l'autre, avec une avance : à vérifier.
+        assert_eq!(factures_de(&r, 0), ["WAL-9", "WAL-10", "WAL-11"]);
+        let raisons = r.lignes[0].raisons.join(" | ");
+        assert!(raisons.contains("134,00 € non affecté(s) (avance ?)"), "{raisons}");
+        assert!(raisons.contains("WAL-9 : payé par l'autre parent"), "{raisons}");
+        assert!(!raisons.contains("absent du suivi"), "postérieur au suivi : {raisons}");
+        assert!(r.lignes[0].suivi.as_deref().is_some_and(|t| t.contains("postérieur au suivi, tenu jusqu'au 18/11/2026")));
+        // Octobre et novembre du même parent, somme exacte.
+        assert_eq!(factures_de(&r, 1), ["STR-10", "STR-11"]);
+        // Un parent paie pour les deux : sûr, puisqu'il règle aussi sa propre facture.
+        assert_eq!(factures_de(&r, 2), ["IMB-11", "SAU-11"]);
+        assert!(r.notes_factures.iter().all(Vec::is_empty), "{:?}", r.notes_factures);
+        let dossier = r.dossier(2);
+        assert!(dossier.contains("- Dorota WALCZAK (part mensuelle 154,00 €)"), "{dossier}");
+        assert!(dossier.contains("tenu jusqu'au 18/11/2026"), "{dossier}");
+        assert!(dossier.contains("Virements reçus de cette famille (l'un ou l'autre parent)"), "{dossier}");
+    }
+
+    #[test]
+    fn avis_de_l_ia_applique_ou_refuse() {
+        let mut r = apres_le_suivi();
+        let imbert = 0;
+        // Même pièce, même montant : rien ne change.
+        r.noter_avis(imbert, Some("BQ3 610"), Some(65.0), "comme le logiciel");
+        assert!(!r.appliquer_avis(imbert));
+        // Pièce d'une autre famille : refusé.
+        r.noter_avis(imbert, Some("594"), Some(59.0), "autre famille");
+        assert!(!r.appliquer_avis(imbert));
+        assert_eq!(r.avis[imbert].as_ref().and_then(|a| a.refus.as_deref()), Some("pièce 594 sans lien avec ce client ni sa famille"));
+        // Plus que le reste dû : refusé.
+        r.noter_avis(imbert, Some("610"), Some(80.0), "trop");
+        assert!(!r.appliquer_avis(imbert));
+        assert!(r.avis[imbert].as_ref().is_some_and(|a| a.refus.as_deref().is_some_and(|t| t.contains("dépasse le reste dû"))));
+        // Montant corrigé : appliqué, la ligne passe à vérifier.
+        r.noter_avis(imbert, Some("610"), Some(60.0), "5 € déjà réglés en espèces");
+        assert!(r.appliquer_avis(imbert));
+        assert!(r.avis[imbert].as_ref().is_some_and(|a| a.applique && a.refus.is_none()));
+        assert_eq!(r.part(2, imbert), 60.0);
+        assert_eq!(r.lignes[2].statut, Statut::AVerifier);
+        assert!(r.lignes[2].raisons.iter().any(|t| t == "IMB-11 : affecté par l'IA — 5 € déjà réglés en espèces"));
+        assert_eq!(r.bilan().modifiees_par_ia, 1);
+        // Aucun virement : la proposition est retirée.
+        let wal_11 = 4;
+        r.noter_avis(wal_11, None, None, "novembre pas encore payé");
+        assert!(r.appliquer_avis(wal_11));
+        assert_eq!(factures_de(&r, 0), ["WAL-9", "WAL-10"]);
+        assert_eq!(r.statut_facture(wal_11), StatutFacture::SansPaiement);
+        assert_eq!(r.bilan().modifiees_par_ia, 2);
+        // Facture sans paiement avec un virement lié encore disponible (l'avance) : soumise à l'IA.
+        assert!(r.factures_pour_ia().contains(&wal_11));
     }
 
     fn deja(id: &str, date: &str, montant: f64, client: &str, reference: &str) -> PaiementExistant {

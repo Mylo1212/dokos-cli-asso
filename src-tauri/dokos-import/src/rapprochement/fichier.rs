@@ -5,7 +5,8 @@
 //!
 //! Lignes de Données : une par part de virement affectée à une facture. Les
 //! lignes à vérifier sont surlignées en orange, avec leur raison en note ;
-//! elles peuvent aussi être laissées de côté.
+//! elles peuvent aussi être laissées de côté. Celles que l'IA a changées sont
+//! en violet, ici comme dans l'onglet Rapprochement.
 
 use dokos_core::date::Date;
 use rust_xlsxwriter::{Color, ExcelDateTime, Format, Workbook, Worksheet, XlsxError};
@@ -21,6 +22,8 @@ pub const ONGLET_RAPPROCHEMENT: &str = "Rapprochement";
 /// Longueur maximale de la référence d'un paiement.
 const REFERENCE_MAX: usize = 140;
 const COULEUR_SUR: u32 = 0xC8E6C9;
+/// Fond des lignes changées par l'IA (violet clair).
+pub const COULEUR_IA: u32 = 0xE1D5F5;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
@@ -69,6 +72,7 @@ pub fn lignes_import(r: &Rapprochement, options: &Options) -> Vec<LigneRemplie> 
                     reference(r, m),
                 ],
                 remarque: note,
+                couleur: r.modifiees_par_ia.get(a.facture).copied().unwrap_or(false).then_some(COULEUR_IA),
             });
         }
     }
@@ -79,12 +83,20 @@ pub fn lignes_import(r: &Rapprochement, options: &Options) -> Vec<LigneRemplie> 
 fn remarque(r: &Rapprochement, f: usize) -> String {
     let mut texte = format!("À vérifier : {}", r.problemes(f).join(" ; "));
     if let Some(avis) = r.avis.get(f).and_then(Option::as_ref) {
-        texte.push_str(&format!(
-            "\nAvis de l'IA ({}) : {}{}",
-            if avis.accord { "d'accord" } else { "pas d'accord" },
-            avis.piece.as_deref().map(|p| format!("pièce {p}. ")).unwrap_or_else(|| "aucun virement. ".to_owned()),
-            avis.explication
-        ));
+        let piece =
+            avis.piece.as_deref().map(|p| format!("pièce {p}. ")).unwrap_or_else(|| "aucun virement. ".to_owned());
+        if avis.applique {
+            texte.push_str(&format!("\nModifié par l'IA : {piece}{}", avis.explication));
+        } else {
+            texte.push_str(&format!(
+                "\nAvis de l'IA ({}) : {piece}{}",
+                if avis.accord { "d'accord" } else { "pas d'accord" },
+                avis.explication
+            ));
+            if let Some(refus) = &avis.refus {
+                texte.push_str(&format!(" (non appliqué : {refus})"));
+            }
+        }
     }
     texte
 }
@@ -132,15 +144,28 @@ fn feuille_rapprochement(
 
     feuille.write_string_with_format(ligne, 0, "Lignes du relevé", &titre)?;
     ligne += 1;
-    let entetes =
-        ["Ligne", "Date", "Pièce", "Libellé", "Montant", "Statut", "Facture(s)", "Client(s)", "Affecté", "Explication"];
+    let entetes = [
+        "Ligne",
+        "Date",
+        "Pièce",
+        "Libellé",
+        "Montant",
+        "Statut",
+        "Facture(s)",
+        "Client(s)",
+        "Affecté",
+        "Explication",
+        "Origine",
+    ];
     for (c, entete) in entetes.iter().enumerate() {
         feuille.write_string_with_format(ligne, c as u16, *entete, &gras)?;
     }
     ligne += 1;
     for (m, v) in r.mouvements.iter().enumerate() {
         let l = &r.lignes[m];
+        let par_ia = l.affectations.iter().any(|a| r.modifiees_par_ia.get(a.facture).copied().unwrap_or(false));
         let couleur = match l.statut {
+            _ if par_ia => Some(COULEUR_IA),
             Statut::Sur => Some(COULEUR_SUR),
             Statut::AVerifier => Some(COULEUR_A_VERIFIER),
             _ => None,
@@ -159,6 +184,9 @@ fn feuille_rapprochement(
             feuille.write_number_with_format(ligne, 8, l.montant_affecte(), &euros)?;
         }
         feuille.write_string(ligne, 9, l.explication())?;
+        if par_ia {
+            feuille.write_string_with_format(ligne, 10, "IA", &fond(Some(COULEUR_IA)))?;
+        }
         ligne += 1;
     }
 
@@ -178,6 +206,7 @@ fn feuille_rapprochement(
         "Avis IA : montant",
         "Avis IA d'accord ?",
         "Avis IA : explication",
+        "Modifiée par l'IA ?",
     ];
     for (c, entete) in entetes.iter().enumerate() {
         feuille.write_string_with_format(ligne, c as u16, *entete, &gras)?;
@@ -185,7 +214,9 @@ fn feuille_rapprochement(
     ligne += 1;
     for (f, facture) in r.factures.iter().enumerate() {
         let statut = r.statut_facture(f);
+        let par_ia = r.modifiees_par_ia.get(f).copied().unwrap_or(false);
         let couleur = match statut {
+            _ if par_ia => Some(COULEUR_IA),
             StatutFacture::Reglee => Some(COULEUR_SUR),
             StatutFacture::AVerifier => Some(COULEUR_A_VERIFIER),
             _ => None,
@@ -212,6 +243,12 @@ fn feuille_rapprochement(
             }
             feuille.write_string(ligne, 10, if avis.accord { "oui" } else { "NON" })?;
             feuille.write_string(ligne, 11, &avis.explication)?;
+            let modifiee = match (&avis.refus, avis.applique) {
+                (_, true) => "oui".to_owned(),
+                (Some(refus), false) => format!("non : {refus}"),
+                (None, false) => "non".to_owned(),
+            };
+            feuille.write_string_with_format(ligne, 12, modifiee, &fond(par_ia.then_some(COULEUR_IA)))?;
         }
         ligne += 1;
     }
@@ -225,7 +262,7 @@ fn feuille_rapprochement(
         }
     }
 
-    for (c, largeur) in [8.0, 12.0, 12.0, 40.0, 12.0, 14.0, 22.0, 30.0, 12.0, 80.0, 12.0, 60.0].iter().enumerate() {
+    for (c, largeur) in [8.0, 12.0, 12.0, 40.0, 12.0, 14.0, 22.0, 30.0, 12.0, 80.0, 12.0, 60.0, 30.0].iter().enumerate() {
         feuille.set_column_width(c as u16, *largeur)?;
     }
     feuille.set_freeze_panes(5, 0)?;
@@ -303,6 +340,18 @@ mod tests {
         let note = lignes[1].remarque.as_deref().expect("à vérifier");
         assert!(note.starts_with("À vérifier : virement de 260,00 €"), "{note}");
         assert_eq!(lignes_import(&r, &options(false)).len(), 1, "lignes à vérifier laissées de côté");
+    }
+
+    #[test]
+    fn lignes_changees_par_l_ia_en_violet() {
+        let mut r = exemple();
+        r.noter_avis(1, Some("402"), Some(120.0), "6 € réglés à part");
+        assert!(r.appliquer_avis(1));
+        let lignes = lignes_import(&r, &options(true));
+        let blanc = lignes.iter().find(|l| l.valeurs[1] == "F-2").expect("F-2");
+        assert_eq!((blanc.valeurs[3].as_str(), blanc.couleur), ("120.00", Some(COULEUR_IA)));
+        assert!(blanc.remarque.as_deref().is_some_and(|t| t.contains("Modifié par l'IA : pièce 402. 6 € réglés à part")));
+        assert!(lignes.iter().filter(|l| l.valeurs[1] != "F-2").all(|l| l.couleur.is_none()));
     }
 
     #[test]

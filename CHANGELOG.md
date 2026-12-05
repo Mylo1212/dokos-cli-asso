@@ -8,6 +8,23 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ### Ajouté
 
+- **Rapprochement des paiements : l'un ou l'autre parent.** Avec le suivi de
+  scolarité, un virement que le suivi n'explique pas est réparti sur les
+  factures à régler des deux parents de la famille : la somme exacte d'abord
+  (le mois des deux parents, plusieurs mois, la facture de l'autre parent),
+  sinon les plus anciennes dans la limite du virement. La part mensuelle de
+  chaque parent (colonne « Frais scolarité ») est lue et montrée à l'IA. Un
+  virement postérieur à la dernière date du suivi n'est plus une anomalie, et
+  un mois noté dont le virement est déjà dans Dokos est expliqué. Sur un relevé
+  réel avec un suivi tenu jusqu'au 18/11 : de 0 à 14 rapprochements sûrs (tous
+  justes), 4 virements manqués retrouvés, les 47 factures traitées comme la
+  référence faite à la main.
+- **L'IA corrige le fichier du rapprochement.** Son avis remplace la
+  proposition du logiciel s'il passe des contrôles (pièce liée au client ou à
+  sa famille, montant disponible, reste dû) ; les lignes qu'elle change sont
+  en violet et restent à vérifier. Elle voit aussi les factures sans paiement
+  qu'un virement lié encore disponible pourrait régler.
+
 - **Rapprochement des paiements : paiements déjà dans Dokos.** Les paiements
   reçus déjà enregistrés (brouillons et validés, lus en lecture seule) passent
   avant tout : la ligne du relevé qu'ils utilisent (pièce citée dans la

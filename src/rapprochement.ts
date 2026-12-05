@@ -133,7 +133,7 @@ export function creerRapprochement(): HTMLElement {
   mode.addEventListener("change", () => enregistrerPreference(PREFERENCE_MODE, mode.value));
 
   const inclure = caseACocher("Mettre aussi dans le fichier les lignes à vérifier (en orange)", true);
-  const ia = caseACocher("Demander un second avis à l'IA sur les cas à vérifier", false);
+  const ia = caseACocher("Laisser l'IA corriger les cas à vérifier (lignes en violet dans le fichier)", false);
   const majIa = () => {
     ia.input.disabled = !assistantActif();
     if (!assistantActif()) ia.input.checked = false;
@@ -155,7 +155,7 @@ export function creerRapprochement(): HTMLElement {
         "p",
         { class: "note sans-marge" },
         ia.input.checked
-          ? "Lecture du relevé et des factures, puis second avis de l'IA (peut prendre une minute)…"
+          ? "Lecture du relevé et des factures, puis corrections de l'IA (peut prendre quelques minutes)…"
           : "Lecture du relevé et des factures dans Dokos…",
       ),
     );
@@ -220,11 +220,12 @@ function ligneFacture(f: FactureRapprochee): HTMLElement {
     f.avis
       ? h(
           "p",
-          { class: `avis-ia ${f.avis.accord ? "accord" : "desaccord"}` },
-          `IA (${f.avis.accord ? "d'accord" : "pas d'accord"}) : ` +
+          { class: `avis-ia ${f.avis.applique ? "modifie" : f.avis.accord ? "accord" : "desaccord"}` },
+          (f.avis.applique ? "Modifié par l'IA : " : `IA (${f.avis.accord ? "d'accord" : "pas d'accord"}) : `) +
             (f.avis.piece ? `pièce ${f.avis.piece}` : "aucun virement") +
             (f.avis.montant !== null ? `, ${montant(f.avis.montant, "EUR")}` : "") +
-            (f.avis.explication ? ` — ${f.avis.explication}` : ""),
+            (f.avis.explication ? ` — ${f.avis.explication}` : "") +
+            (f.avis.refus ? ` (non appliqué : ${f.avis.refus})` : ""),
         )
       : null,
   );
@@ -250,6 +251,7 @@ function resultat(r: ResultatRapprochement): HTMLElement[] {
     b.facturesAVerifier > 0 ? `${b.facturesAVerifier} à vérifier` : "",
     b.facturesPartielles > 0 ? `${b.facturesPartielles} réglée${b.facturesPartielles > 1 ? "s" : ""} en partie` : "",
     b.facturesSansPaiement > 0 ? `${b.facturesSansPaiement} sans paiement` : "",
+    b.modifieesParIa > 0 ? `${b.modifieesParIa} modifiée${b.modifieesParIa > 1 ? "s" : ""} par l'IA` : "",
   ].filter(Boolean);
   const montrees = r.factures.slice(0, FACTURES_MONTREES);
   return [

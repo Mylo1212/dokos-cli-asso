@@ -1319,6 +1319,11 @@ label.case {
   border-left-color: var(--attention);
 }
 
+/* Changé par l'IA : même violet que les lignes du fichier. */
+.avis-ia.modifie {
+  border-left-color: #8e6cc4;
+}
+
 .avertissements summary {
   cursor: pointer;
   color: var(--texte-doux);

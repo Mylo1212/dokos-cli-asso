@@ -567,7 +567,7 @@ pub async fn modes_de_paiement() -> Resultat<Vec<String>> {
 
 /// Prépare le fichier d'import des paiements en
 /// `Documents\Dokos\rapprochements`. Lecture seule dans Dokos ; l'IA, si elle
-/// est demandée, ne donne qu'un second avis sur les cas à vérifier.
+/// est demandée, corrige les cas à vérifier après contrôle.
 #[tauri::command]
 pub async fn rapprocher_paiements(
     demande: DemandeRapprochement,
@@ -580,7 +580,7 @@ pub async fn rapprocher_paiements(
             match connexions::connecter_ia() {
                 Ok(ia) => Some(ia),
                 Err(e) => {
-                    avertissements.push(format!("second avis de l'IA impossible : {}", e.message));
+                    avertissements.push(format!("corrections de l'IA impossibles : {}", e.message));
                     None
                 }
             }

@@ -1,11 +1,13 @@
-//! Second avis de l'IA sur une facture « à vérifier » du rapprochement des
+//! Avis de l'IA sur une facture « à vérifier » du rapprochement des
 //! paiements.
 //!
 //! Le rapprochement entier n'est jamais confié à l'IA : des règles
 //! déterministes le font et signalent ce qui ne colle pas. Pour chaque cas
 //! signalé, l'IA reçoit le dossier de la facture (proposition du logiciel,
 //! suivi de la famille, virements reçus) et dit quel virement elle retiendrait.
-//! Son avis est montré à côté de la proposition ; il ne la modifie jamais.
+//! Le logiciel contrôle son avis (virement lié à la famille ou au client,
+//! montant disponible, reste dû) avant de l'appliquer au fichier, où la ligne
+//! reste à vérifier et apparaît en violet.
 
 use dokos_core::Transport;
 use serde::Deserialize;
@@ -33,21 +35,26 @@ struct Brut {
     explication: String,
 }
 
-const CONSIGNES: &str = "Tu donnes un second avis sur le rapprochement bancaire d'une association \
+const CONSIGNES: &str = "Tu corriges le rapprochement bancaire d'une association \
 (une école associative : frais de scolarité payés chaque mois par virement). On te donne une facture que le \
 logiciel n'a pas pu rapprocher avec certitude, ce qu'il propose, le suivi de la famille saisi à la main \
 (il peut contenir des erreurs ou un décalage de mois) et les virements reçus.\n\
 Dis quel virement règle cette facture pour le mois indiqué.\n\
 - Si le suivi et le relevé ne concordent pas, impute les virements dans l'ordre chronologique : le premier règle \
 l'adhésion et le premier mois dû, le suivant le mois d'après, et ainsi de suite.\n\
-- Chaque parent paie sa part : le virement d'un parent ne règle la facture de l'autre que si le suivi montre \
-qu'il couvre les deux.\n\
+- Un virement peut venir de l'un ou l'autre parent de la famille (le suivi les liste, avec la part mensuelle \
+de chacun) : il peut régler la facture de l'autre parent, celles des deux (somme des parts), ou plusieurs mois. \
+Préfère la répartition dont la somme tombe juste, en réglant d'abord les factures les plus anciennes.\n\
+- Un virement postérieur à la date jusqu'à laquelle le suivi est tenu n'y figure pas encore : ce n'est pas \
+une anomalie.\n\
 - Un virement déjà affecté à une autre facture ne peut servir que pour ce qui en reste.\n\
 - Ce qui est « déjà enregistré dans Dokos » a déjà servi à régler d'autres factures : seul le montant \
 indiqué comme disponible peut encore servir ; un virement sans montant disponible ne règle rien ici.\n\
 - Un payeur qui « a déjà réglé » le client de la facture peut porter un autre nom (parent, enfant) : \
 c'est un bon indice, pas une preuve.\n\
-- Si aucun virement ne convient, \"piece\": null.\n\
+- Ta réponse remplace la proposition du logiciel dans le fichier, après contrôle : si tu n'es pas sûr, \
+reprends la proposition du logiciel telle quelle.\n\
+- Si aucun virement ne convient, \"piece\": null (la proposition du logiciel est alors retirée).\n\
 - \"montant\" est la part affectée à CETTE facture, jamais plus que son reste dû.\n\
 - \"explication\" : une phrase en français, sans mise en forme.\n\
 Réponds uniquement par un objet JSON, sans aucun texte autour :\n\
@@ -109,7 +116,7 @@ mod tests {
             }
         );
         let corps = faux.requetes()[0].corps.clone().unwrap_or_default();
-        assert!(corps["messages"][0]["content"].as_str().is_some_and(|c| c.contains("second avis")));
+        assert!(corps["messages"][0]["content"].as_str().is_some_and(|c| c.contains("Tu corriges le rapprochement")));
         assert!(corps["messages"][1]["content"].as_str().is_some_and(|c| c.starts_with("Facture d'octobre")));
 
         let b = avis(&ia, "dossier").expect("avis");

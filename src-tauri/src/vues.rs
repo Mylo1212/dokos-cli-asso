@@ -625,7 +625,7 @@ pub struct DemandeRapprochement {
     pub mois: Option<u8>,
     pub mode_de_paiement: String,
     pub inclure_a_verifier: bool,
-    /// Demander le second avis de l'IA sur les cas à vérifier.
+    /// Laisser l'IA corriger les cas à vérifier (après contrôle).
     pub ia: bool,
 }
 
@@ -639,6 +639,8 @@ pub struct BilanRapprochementVue {
     pub ignores: usize,
     /// Lignes entièrement utilisées par des paiements déjà enregistrés dans Dokos.
     pub deja_saisis: usize,
+    /// Factures dont l'affectation a été changée par l'IA (en violet dans le fichier).
+    pub modifiees_par_ia: usize,
     pub factures: usize,
     pub factures_reglees: usize,
     pub factures_a_verifier: usize,
@@ -656,6 +658,10 @@ pub struct AvisIaVue {
     pub montant: Option<f64>,
     pub explication: String,
     pub accord: bool,
+    /// L'avis a remplacé la proposition dans le fichier.
+    pub applique: bool,
+    /// Pourquoi il n'a pas été appliqué.
+    pub refus: Option<String>,
 }
 
 /// Facture restée à vérifier ou non réglée.
