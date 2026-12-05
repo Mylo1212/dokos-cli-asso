@@ -128,7 +128,7 @@ export function alerteErreur(erreur: unknown, reessayer?: () => void): HTMLDivEl
 }
 
 export function alerte(
-  genre: "erreur" | "attention" | "succes" | "info",
+  genre: "erreur" | "attention" | "succes" | "info" | "ia",
   titre: string,
   ...contenu: Enfant[]
 ): HTMLDivElement {

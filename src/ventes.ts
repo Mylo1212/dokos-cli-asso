@@ -10,6 +10,7 @@ import {
   type ResultatVente,
   type TypeVente,
 } from "./api";
+import { creerApercu } from "./apercu-vente";
 import { choixCandidats, enregistrerPreRemplissage } from "./assistant";
 import { creerCatalogue, type ValeursArticle } from "./catalogue";
 import { alerte, aujourdhui, bouton, champ, h, lienDokos, listeDeroulante, montant, occupe, saisie } from "./dom";
@@ -49,6 +50,7 @@ export function initialiserVentes(panneau: HTMLElement): void {
   let client: ClientVue | null = null;
   const lignes: Ligne[] = [];
   const sectionModele = creerSectionModele();
+  const apercu = creerApercu();
 
   const segmentsSource = h("div", { class: "segments", role: "group", "aria-label": "Point de départ" });
   const boutonsSource = new Map<Source, HTMLButtonElement>();
@@ -116,6 +118,7 @@ export function initialiserVentes(panneau: HTMLElement): void {
   const libelleReference = champ("Référence (facultatif)", reference);
   const avertissementDate = h("div");
   date.addEventListener("input", verifierDate);
+  for (const champDate of [date, echeance, reference]) champDate.addEventListener("input", () => majResume());
 
   function verifierDate() {
     avertissementDate.replaceChildren(
@@ -296,6 +299,22 @@ export function initialiserVentes(panneau: HTMLElement): void {
       }
     }
     resume.replaceChildren(...morceaux.flatMap((m, i) => (i === 0 ? [m] : [" · ", m])));
+    if (source === "libre") {
+      apercu.maj({
+        type: typeVente,
+        client: client ? client.nom || client.id : null,
+        date: date.value,
+        echeance: echeance.value,
+        reference: typeVente === "devis" ? "" : reference.value.trim(),
+        lignes: lignes.map((l) => ({
+          libelle: l.article?.libelle ?? "",
+          code: l.article?.code ?? "",
+          quantite: l.quantite.value,
+          prix: prixDeLigne(l.prixSaisi.value, l.prixConnu),
+          saisi: l.prixSaisi.value.trim() !== "",
+        })),
+      });
+    }
   }
 
   function adapter() {
@@ -309,6 +328,7 @@ export function initialiserVentes(panneau: HTMLElement): void {
     catalogue.carte.hidden = !libre;
     carteLignes.hidden = !libre;
     sectionModele.carte.hidden = libre;
+    apercu.racine.hidden = !libre;
     noteCreation.textContent = libre
       ? "Prix vide : Dokos applique ses listes de prix. Dès qu'un prix est saisi, les règles de prix de Dokos (remises) ne s'appliquent plus à aucune ligne du document. Les taxes sont toujours calculées par Dokos."
       : "";
@@ -509,23 +529,32 @@ export function initialiserVentes(panneau: HTMLElement): void {
     h("div", { class: "barre-segments" }, segments, segmentsSource),
     h(
       "div",
-      { class: "carte" },
-      titreClient,
+      { class: "ventes-colonnes" },
       h(
         "div",
-        { class: "grille" },
-        champ("Client", choixClient.racine, "large"),
-        libelleDate,
-        libelleEcheance,
-        libelleReference,
+        { class: "ventes-formulaire" },
+        h(
+          "div",
+          { class: "carte" },
+          titreClient,
+          h(
+            "div",
+            { class: "grille" },
+            champ("Client", choixClient.racine, "large"),
+            libelleDate,
+            libelleEcheance,
+            libelleReference,
+          ),
+          avertissementDate,
+        ),
+        carteLignes,
+        catalogue.carte,
+        sectionModele.carte,
+        noteCreation,
+        resultat,
       ),
-      avertissementDate,
+      apercu.racine,
     ),
-    carteLignes,
-    catalogue.carte,
-    sectionModele.carte,
-    noteCreation,
-    resultat,
     barreAction,
   );
   ajouterLigne();

@@ -1,4 +1,5 @@
-// Panneau de l'assistant, à droite de chaque onglet, en trois modes :
+// Assistant : une barre de saisie en bas de chaque section, qui se déplie en
+// feuille (Ctrl+J, Échap pour replier). Trois modes :
 // - Discussion (IA) : explique le logiciel, indique l'onglet et la procédure,
 //   et pré-remplit les formulaires (Ventes, Export, Import, Grand livre,
 //   nouvel article) ;
@@ -30,6 +31,7 @@ import {
 } from "./etat";
 import type { ValeursGrandLivre } from "./grand-livre";
 import type { DemandeImport } from "./import";
+import { icone } from "./icones";
 import { creerRapprochement } from "./rapprochement";
 
 /** Mode du panneau. */
@@ -68,7 +70,8 @@ const PISTES: [string, Piste[]][] = [
   ],
 ];
 
-const lireOuvert = () => preference("chat-ouvert", "oui") !== "non";
+/** Feuille dépliée ou non ; repliée par défaut, la barre restant visible. */
+const lireOuvert = () => preference("chat-ouvert", "non") === "oui";
 const ecrireOuvert = (ouvert: boolean) => enregistrerPreference("chat-ouvert", ouvert ? "oui" : "non");
 const lireMode = (): ModeChat => {
   const m = preference("chat-mode", "discussion");
@@ -87,40 +90,34 @@ export interface Chat {
 
 export function initialiserChat(options: {
   panneau: HTMLElement;
-  disposition: HTMLElement;
   boutonEntete: HTMLButtonElement;
   ongletCourant: () => Onglet;
 }): Chat {
-  const { panneau, disposition, boutonEntete, ongletCourant } = options;
+  const { panneau, boutonEntete, ongletCourant } = options;
   const historique: MessageChat[] = [];
 
   const fil = h("div", { class: "fil-chat", role: "log", "aria-live": "polite" });
-  const saisie = h("textarea", {
-    rows: "2",
-    placeholder: "Décrivez votre demande… (Entrée pour envoyer)",
-    "aria-label": "Message pour l'assistant",
-  });
-  const envoyer = bouton("Envoyer", "principal", () => soumettre());
+  const saisie = h("textarea", { rows: "1", "aria-label": "Message pour l'assistant" });
+  const envoyer = h(
+    "button",
+    { type: "button", class: "chat-envoyer", title: "Envoyer (Entrée)", "aria-label": "Envoyer" },
+    icone("fleche"),
+  );
+  envoyer.addEventListener("click", () => envoyerSaisie());
   const nouvelle = h(
     "button",
     { type: "button", class: "bouton-icone", title: "Nouvelle conversation", "aria-label": "Nouvelle conversation" },
-    "↺",
+    icone("nouveau"),
   );
-  const fermer = h(
+  const replier = h(
     "button",
-    { type: "button", class: "bouton-icone", title: "Masquer l'assistant", "aria-label": "Masquer l'assistant" },
-    "×",
-  );
-  const zoneSaisie = h(
-    "div",
-    { class: "chat-saisie" },
-    saisie,
-    h(
-      "div",
-      { class: "chat-saisie-pied" },
-      h("span", { class: "note sans-marge" }, "Envoyé à votre serveur Open WebUI. Rien n'est créé sans vous."),
-      envoyer,
-    ),
+    {
+      type: "button",
+      class: "bouton-icone",
+      title: "Replier l'assistant (Échap)",
+      "aria-label": "Replier l'assistant",
+    },
+    icone("replier"),
   );
   const desactive = h(
     "div",
@@ -134,8 +131,13 @@ export function initialiserChat(options: {
       bouton("Ouvrir Réglages", "", () => ouvrirOnglet("reglages")),
     ),
   );
+  const noteEnvoi = h(
+    "p",
+    { class: "note chat-note" },
+    "Envoyé à votre serveur Open WebUI. Rien n'est créé sans vous.",
+  );
 
-  // --- Modes du panneau ---
+  // --- Modes de l'assistant ---
   const aide = creerAide({
     demanderAssistant: (texte) => {
       choisirMode("discussion");
@@ -144,17 +146,30 @@ export function initialiserChat(options: {
   });
   const rapprochement = creerRapprochement();
   const corps: Record<ModeChat, HTMLElement> = {
-    discussion: h("div", { class: "chat-mode" }, fil, zoneSaisie, desactive),
+    discussion: h("div", { class: "chat-mode" }, fil, noteEnvoi, desactive),
     aide: h("div", { class: "chat-mode chat-mode-page" }, aide.racine),
     rapprochement: h("div", { class: "chat-mode chat-mode-page" }, rapprochement),
   };
   const segments = h("div", { class: "segments chat-modes", role: "group", "aria-label": "Mode de l'assistant" });
   for (const [id, libelle] of MODES) {
     const b = h("button", { type: "button", "aria-pressed": "false", "data-mode": id }, libelle);
-    b.addEventListener("click", () => choisirMode(id));
+    b.addEventListener("click", () => {
+      choisirMode(id);
+      afficherPanneau(true);
+    });
     segments.append(b);
   }
   let mode: ModeChat = lireMode();
+
+  /** Texte d'invite de la barre : ce que fera Entrée dans le mode affiché. */
+  function majInvite() {
+    saisie.placeholder =
+      mode === "discussion" && assistantActif()
+        ? "Demandez à l'assistant : « facture 3 h d'atelier pour la mairie »"
+        : mode === "rapprochement"
+          ? "Une question ? Entrée pour passer en Discussion"
+          : "Chercher dans le guide…";
+  }
 
   function choisirMode(m: ModeChat) {
     mode = m;
@@ -164,44 +179,82 @@ export function initialiserChat(options: {
     }
     for (const [id, element] of Object.entries(corps)) element.hidden = id !== m;
     nouvelle.hidden = m !== "discussion" || !assistantActif();
+    majInvite();
     if (m === "rapprochement") rapprochement.dispatchEvent(new Event("rapprochement-affiche"));
-    if (m === "discussion" && assistantActif() && !disposition.classList.contains("chat-ferme")) saisie.focus();
   }
 
-  panneau.append(
+  // Feuille dépliée au-dessus de la barre : le fil et les trois modes.
+  const feuille = h(
+    "section",
+    { class: "chat-feuille", "aria-label": "Assistant" },
     h(
       "div",
       { class: "chat-entete" },
       h("h2", {}, h("span", { class: "etincelle", "aria-hidden": "true" }, "✦"), "Assistant"),
       nouvelle,
-      fermer,
+      replier,
     ),
-    segments,
     corps.discussion,
     corps.aide,
     corps.rapprochement,
   );
+  // Barre toujours visible en bas de chaque section.
+  const barre = h(
+    "div",
+    { class: "chat-barre" },
+    h("span", { class: "etincelle", "aria-hidden": "true" }, "✦"),
+    saisie,
+    segments,
+    envoyer,
+  );
+  panneau.append(h("div", { class: "chat-dock" }, feuille, barre));
 
-  // --- Ouverture du panneau ---
+  // --- Dépliage ---
+  const deplie = () => !panneau.classList.contains("chat-replie");
   function afficherPanneau(ouvert: boolean) {
-    disposition.classList.toggle("chat-ferme", !ouvert);
-    boutonEntete.setAttribute("aria-pressed", String(ouvert));
+    panneau.classList.toggle("chat-replie", !ouvert);
+    boutonEntete.setAttribute("aria-expanded", String(ouvert));
     ecrireOuvert(ouvert);
-    if (ouvert && mode === "discussion" && assistantActif()) saisie.focus();
+    if (ouvert) saisie.focus();
   }
-  boutonEntete.addEventListener("click", () => afficherPanneau(disposition.classList.contains("chat-ferme")));
-  fermer.addEventListener("click", () => afficherPanneau(false));
-  // Fenêtre étroite : l'assistant passerait par-dessus la section ; il reste
-  // fermé au démarrage et s'ouvre à la demande (Ctrl+J, menu, palette).
-  const ouvertAuDepart = lireOuvert() && !window.matchMedia("(max-width: 1120px)").matches;
-  disposition.classList.toggle("chat-ferme", !ouvertAuDepart);
-  boutonEntete.setAttribute("aria-pressed", String(ouvertAuDepart));
+  boutonEntete.addEventListener("click", () => afficherPanneau(!deplie()));
+  replier.addEventListener("click", () => afficherPanneau(false));
+  panneau.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !deplie()) return;
+    e.preventDefault();
+    afficherPanneau(false);
+  });
+  const ouvertAuDepart = lireOuvert();
+  panneau.classList.toggle("chat-replie", !ouvertAuDepart);
+  boutonEntete.setAttribute("aria-expanded", String(ouvertAuDepart));
+
+  // La barre grandit avec le texte, jusqu'à quatre lignes.
+  saisie.addEventListener("input", () => {
+    saisie.style.height = "auto";
+    saisie.style.height = `${Math.min(saisie.scrollHeight, 104)}px`;
+  });
+
+  /** Entrée dans la barre : la discussion, ou le guide quand l'IA ne répond pas. */
+  function envoyerSaisie() {
+    const texte = saisie.value.trim();
+    if (!texte) return afficherPanneau(true);
+    if (mode === "aide" || !assistantActif()) {
+      if (mode !== "aide") choisirMode("aide");
+      afficherPanneau(true);
+      aide.chercher(texte);
+      return;
+    }
+    if (mode !== "discussion") choisirMode("discussion");
+    afficherPanneau(true);
+    void soumettre();
+  }
 
   const majActivation = () => {
     const actif = assistantActif();
-    fil.hidden = zoneSaisie.hidden = !actif;
+    fil.hidden = noteEnvoi.hidden = !actif;
     nouvelle.hidden = !actif || mode !== "discussion";
     desactive.hidden = actif;
+    majInvite();
   };
   surChangementAssistant(majActivation);
   majActivation();
@@ -250,7 +303,10 @@ export function initialiserChat(options: {
   async function soumettre(texteImpose?: string) {
     const texte = (texteImpose ?? saisie.value).trim();
     if (!texte || envoyer.disabled) return;
-    if (texteImpose === undefined) saisie.value = "";
+    if (texteImpose === undefined) {
+      saisie.value = "";
+      saisie.style.height = "";
+    }
     historique.push({ auteur: "utilisateur", texte });
     bulle("utilisateur", texte);
     await demander();
@@ -412,7 +468,7 @@ export function initialiserChat(options: {
   saisie.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      void soumettre();
+      envoyerSaisie();
     }
   });
 
@@ -426,7 +482,7 @@ export function initialiserChat(options: {
     choisirMode(m);
   });
   return {
-    basculer: () => afficherPanneau(disposition.classList.contains("chat-ferme")),
+    basculer: () => afficherPanneau(!deplie()),
     demander: (texte) => {
       afficherPanneau(true);
       if (assistantActif()) {

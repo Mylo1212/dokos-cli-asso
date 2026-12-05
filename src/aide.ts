@@ -1,4 +1,4 @@
-// Aide du panneau de l'assistant, sans IA : le guide de l'utilisateur, en
+// Aide de l'assistant (barre en bas, dépliée), sans IA : le guide de l'utilisateur, en
 // sections repliables avec une recherche. Le texte du guide est mis en page
 // par textContent uniquement (jamais innerHTML).
 

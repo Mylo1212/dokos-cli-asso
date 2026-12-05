@@ -11,6 +11,8 @@ export const donnees = {
   connexions: ressource(() => api.etatConnexions(), 60_000),
   brouillons: ressource(() => api.mesBrouillons()),
   impayes: ressource(() => api.facturesEnRetard(jour())),
+  /** Reçus fiscaux en brouillon (profil compta) : la tuile de l'accueil. */
+  recus: ressource(() => api.recusFiscaux()),
 };
 
 /** Ce que l'accueil et le suivi montrent. */

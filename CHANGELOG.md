@@ -86,6 +86,26 @@ construction des installateurs (voir `.github/workflows/release.yml`).
   Détails pratiques repliables : journaux VEN et REC, règles à retenir, colonnes
   du fichier. Aux couleurs du thème (clair ou sombre). Lecture seule.
 
+### Modifié
+
+- **Nouvelle interface « Atelier ».** Police Geist (embarquée, sans accès
+  réseau), neutres teintés de vert, chiffres tabulaires pour les montants et
+  identifiants Dokos en police à chasse fixe ; thème sombre revu.
+  - Menu sombre dans les deux thèmes, avec le chiffre du raccourci de chaque
+    onglet.
+  - Accueil en tuiles : brouillons (répartition par genre et total), factures
+    en retard (la plus ancienne), reçus fiscaux (profil compta) ; derniers
+    brouillons et créations côte à côte.
+  - Ventes : aperçu du document à droite du formulaire, mis à jour pendant la
+    saisie.
+  - Assistant : le panneau de droite devient une barre de saisie en bas de
+    chaque onglet, qui se déplie en feuille (`Ctrl+J`, Échap pour replier).
+    En Aide, Entrée cherche dans le guide.
+  - « Pré-rempli par l'assistant » et les corrections de l'IA prennent le même
+    violet.
+  - Apparition des sections et survols animés en CSS, désactivés avec
+    « réduire les animations » du système.
+
 ### Corrigé
 
 - **Grand livre** : l'auxiliaire `ERP` est posé sur **tout** compte clients,

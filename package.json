@@ -12,6 +12,8 @@
     "tout": "prettier --check \"src/**/*.ts\" index.html && npm run build && npm test && cd src-tauri && cargo fmt --all --check && cargo clippy --workspace --all-targets --all-features --locked -- -D warnings && cargo test --workspace --all-features --locked"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/geist-mono": "5.3.0",
     "@tauri-apps/api": "2.12.4"
   },
   "devDependencies": {

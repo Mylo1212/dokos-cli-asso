@@ -26,10 +26,16 @@ n'est pas sûr : client ou article ambigu, doublon, ligne d'import à corriger.
   *Suivre* : **Suivi**, **Dons** ; en bas, l'état de la connexion à Dokos, l'**Assistant**,
   les **Réglages** et le **Tutoriel**. Le menu se réduit aux pictogrammes (bouton en haut du
   menu, ou d'office en fenêtre étroite). Un onglet grisé attend sa clé API dans
-  Réglages ; le chiffre à côté de Suivi est le nombre de brouillons en attente.
-- **Accueil** : ce qui attend (brouillons à valider, factures en retard) — un
-  clic ouvre le bloc correspondant de Suivi —, les créations en un clic (devis, commande, facture,
-  import, export) et les derniers brouillons.
+  Réglages ; le petit chiffre à droite d'un onglet est son raccourci (`Ctrl+chiffre`),
+  la pastille orange de Suivi le nombre de brouillons en attente.
+- **Accueil** : ce qui attend, en tuiles — brouillons à valider (avec leur
+  répartition devis, commandes, factures), factures en retard, et reçus
+  fiscaux si le profil compta est configuré ; un clic ouvre le bloc
+  correspondant de Suivi ou l'onglet Dons —, les derniers brouillons et les
+  créations en un clic (devis, commande, facture, import, export).
+- **Barre de l'assistant**, en bas de chaque onglet : tapez une demande et
+  Entrée. La barre se déplie en feuille pour la réponse ; Échap ou `Ctrl+J`
+  la replie.
 - **Listes déroulantes** : partout où l'on choisit un élément de Dokos (client,
   article, groupe, territoire), le champ s'ouvre au clic ou avec la flèche et
   montre **toutes** les valeurs ; taper quelques lettres filtre la liste (sans
@@ -42,7 +48,7 @@ n'est pas sûr : client ou article ambigu, doublon, ligne d'import à corriger.
   cours ; « Demander à l'assistant » envoie le texte au chatbot.
 - **Raccourcis** : `Ctrl+1` à `Ctrl+7` changent d'onglet (ordre du menu),
   `Ctrl+Entrée` lance **Vérifier** (ou l'analyse, ou l'export) de l'onglet
-  affiché — jamais une création —, `Ctrl+J` affiche ou masque l'assistant,
+  affiché — jamais une création —, `Ctrl+J` déplie ou replie l'assistant,
   `Ctrl+B` réduit le menu.
 - Les chiffres de l'Accueil et de Suivi sont relus dans Dokos à l'ouverture,
   après chaque création, quand ils ont plus de deux minutes, ou avec
@@ -55,6 +61,10 @@ n'est pas sûr : client ou article ambigu, doublon, ligne d'import à corriger.
   filtrer. Rien n'est créé si vous ne choisissez pas.
 - **Lignes** : un article (liste déroulante), une quantité et, si vous le
   voulez, un **prix unitaire HT**.
+  - **Aperçu** : à droite du formulaire, le document tel qu'il sera créé
+    (client, dates, lignes, total HT estimé), mis à jour pendant la saisie.
+    Un astérisque marque un prix indicatif ; le numéro, les taxes et les
+    remises restent l'affaire de Dokos.
   - **Prix vide** : Dokos applique ses listes de prix. Le prix indicatif de
     l'article s'affiche en grisé dans le champ.
   - **Prix saisi** (0 : offert) : c'est le prix de la ligne. Dès qu'un prix est
@@ -177,7 +187,7 @@ Règles : un nom approximatif est une ambiguïté, jamais une devinette ;
 Un fichier Excel de vos **clients**, **articles**, **devis**, **commandes**,
 **factures** ou **employés**, lu dans Dokos sans rien y modifier.
 
-- **Avec l'assistant** (panneau de droite) : écrivez par exemple « la liste des
+- **Avec l'assistant** (barre en bas de l'écran) : écrivez par exemple « la liste des
   clients du groupe Collectivités », « les articles vendables du groupe Repas »
   ou « les factures impayées de la mairie de Crest en octobre », puis
   **Pré-remplir dans Export**. Quand la liste et chaque filtre sont retrouvés
@@ -324,9 +334,12 @@ fois, avec votre comptable.
 
 ## Assistant IA
 
-Le panneau **Assistant**, à droite de chaque onglet, a trois modes, choisis
-en haut du panneau (le dernier est retenu) : **Discussion**, **Aide** et
-**Rapprochement**. Dans `Ctrl+K` : « Aide » et « Rapprocher des paiements ».
+L'**Assistant** est une barre de saisie en bas de chaque onglet. Elle se
+déplie en feuille au-dessus d'elle quand vous envoyez une demande, cliquez un
+mode, appuyez sur `Ctrl+J` ou sur **Assistant** dans le menu. Trois modes,
+choisis à droite de la barre (le dernier est retenu) : **Discussion**,
+**Aide** et **Rapprochement**. En Aide, Entrée cherche le texte dans le guide.
+Dans `Ctrl+K` : « Aide » et « Rapprocher des paiements ».
 
 ### Discussion
 
@@ -360,8 +373,8 @@ trouvées s'affichent avec toutes leurs informations, un lien vers Dokos et un
 bouton **Utiliser dans Ventes** (client) ou **Ajouter à une vente** (article).
 Le stock n'est pas affiché.
 
-**↺** recommence une discussion, **×**, le bouton **Assistant** du menu ou
-`Ctrl+J` masque le panneau. Les messages partent vers votre serveur Open WebUI ;
+**+** recommence une discussion ; la flèche vers le bas, Échap, le bouton
+**Assistant** du menu ou `Ctrl+J` replient la feuille. Les messages partent vers votre serveur Open WebUI ;
 si l'assistant est désactivé dans Réglages, la Discussion le signale et propose
 l'Aide, qui fonctionne sans IA.
 
