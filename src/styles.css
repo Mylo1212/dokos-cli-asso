@@ -1599,31 +1599,63 @@ label.case {
   }
 }
 
-/* Atouts */
-.atouts {
+/* Circuit du mois */
+.circuit {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.atout {
+.circuit-etape {
+  display: flex;
+  flex-direction: column;
   padding: 16px;
   border: 1px solid var(--bordure);
+  border-top: 3px solid var(--teinte);
   border-radius: var(--rayon);
   background: var(--surface);
   box-shadow: var(--ombre);
 }
 
-.atout h3 {
+.circuit-etape.ultime {
+  border-color: var(--teinte);
+  border-top-width: 3px;
+}
+
+.circuit-entete {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.circuit-outil {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--teinte-douce);
+  color: var(--teinte);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.circuit-etape h3 {
   margin: 12px 0 4px;
   font-size: 14.5px;
 }
 
-.atout p {
+.circuit-etape p {
   margin: 0;
   color: var(--texte-doux);
   font-size: 13px;
   line-height: 1.45;
+}
+
+.circuit-etape .actions {
+  margin-top: auto;
+  padding-top: 12px;
 }
 
 /* Avant, après */

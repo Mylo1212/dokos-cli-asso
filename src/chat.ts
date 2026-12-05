@@ -418,6 +418,13 @@ export function initialiserChat(options: {
 
   accueil();
   choisirMode(mode);
+  // Tutoriel, accueil… : « Ouvrir le rapprochement », « Aide ».
+  document.addEventListener("dokos:assistant", (e) => {
+    const m = (e as CustomEvent<ModeChat>).detail;
+    if (!MODES.some(([id]) => id === m)) return;
+    afficherPanneau(true);
+    choisirMode(m);
+  });
   return {
     basculer: () => afficherPanneau(disposition.classList.contains("chat-ferme")),
     demander: (texte) => {

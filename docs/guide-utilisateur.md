@@ -250,12 +250,25 @@ lecture est affichée à côté.
 L'onglet **Tutoriel** (en bas du menu, `Ctrl+7`, ou lien en bas de l'Accueil)
 explique pourquoi tout passe par Excel : Dokos et Cegid Loop ne se parlent pas
 directement, le tableau fait le lien dans les deux sens. On y trouve un schéma
-avec Excel au centre, les atouts du tableau (saisie en nombre, listes
-déroulantes tirées de Dokos, contrôle de chaque ligne avant création,
-brouillons à valider, fichier prêt pour Cegid Loop, trace dans
-`Documents\Dokos`), un avant/après, puis **une facture suivie de bout en bout** :
+avec Excel au centre, **le circuit du mois** (ci-dessous), un avant/après, puis
+**une facture suivie de bout en bout** :
 le modèle Factures rempli (3 lignes qui donnent 2 factures), la validation dans
-Dokos, et les lignes du grand livre qu'elles produisent. Le circuit :
+Dokos, et les lignes du grand livre qu'elles produisent.
+
+Le circuit du mois, en six étapes :
+
+1. **Rapprochement bancaire dans Cegid Loop** : tous les virements reçus sont
+   bien présents.
+2. **Import des factures** du mois dans Dokos, avec Import › Factures.
+3. Dans Cegid Loop, les virements sont passés sur un **compte d'attente 511X**.
+4. **Rapprochement des paiements** dans l'assistant de Dokos Asso : l'extrait du
+   compte 511X donne le fichier d'import Paiements. Quand l'outil n'est pas sûr
+   (ligne orange), vous corrigez l'import à la main.
+5. **Export du grand livre** : factures et paiements entrent dans Cegid Loop.
+6. **Lettrage par les références** dans Cegid Loop : chaque facture retrouve
+   son paiement ; c'est la vérification ultime.
+
+Le détail de l'export et de l'import :
 
 1. **Import** (du fichier Excel vers Dokos) : modèle téléchargé dans Import et
    rempli, analysé par l'appli, qui crée des **brouillons** dans Dokos.

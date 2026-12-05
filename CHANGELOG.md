@@ -34,7 +34,10 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 - **Onglet Tutoriel** (`Ctrl+7`, en bas du menu ; lien depuis l'Accueil ;
   « Tutoriel » dans `Ctrl+K`) : pourquoi tout passe par Excel entre Dokos et
   Cegid Loop. Schéma avec Excel au centre (import vers Dokos, export du grand
-  livre, import dans Cegid Loop), six atouts du tableau, un avant/après, et une
+  livre, import dans Cegid Loop), le circuit du mois en six étapes
+  (rapprochement bancaire dans Cegid Loop, import des factures, virements en
+  compte d'attente 511X, rapprochement des paiements dans l'assistant, export du
+  grand livre, lettrage par les références), un avant/après, et une
   facture suivie de bout en bout dans deux mini-feuilles (modèle Factures rempli,
   lignes du grand livre obtenues), avec un bouton vers l'onglet de chaque étape.
   Détails pratiques repliables : journaux VEN et REC, règles à retenir, colonnes

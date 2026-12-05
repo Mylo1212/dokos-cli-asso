@@ -1,6 +1,8 @@
 // Onglet Tutoriel : pourquoi tout passe par Excel entre Dokos et Cegid Loop.
 // Excel au centre (on prépare dans un tableau, Dokos Asso vérifie et
-// transmet), les atouts, un avant/après, puis un exemple suivi de bout en
+// transmet), le circuit du mois entre Cegid Loop et Dokos (rapprochement
+// bancaire, factures, compte d'attente 511X, rapprochement des paiements,
+// grand livre, lettrage), un avant/après, puis un exemple suivi de bout en
 // bout : le modèle Factures rempli, et les lignes du grand livre qu'il donne
 // une fois les factures validées. Rien n'est lu dans Dokos : les exemples
 // sont fixes.
@@ -8,6 +10,7 @@
 import { bouton, h, tableau } from "./dom";
 import { ouvrirOnglet, signaler } from "./etat";
 import { icone, type NomIcone } from "./icones";
+import type { DemandeImport } from "./import";
 
 type Teinte = "dokos" | "excel" | "cegid";
 
@@ -72,46 +75,97 @@ function hero(): HTMLElement {
   );
 }
 
-// --- Les atouts ---
+// --- Le circuit du mois ---
 
-function atout(nom: NomIcone, titre: string, texte: string): HTMLElement {
-  return h("div", { class: "atout" }, vignette(nom, "excel"), h("h3", {}, titre), h("p", {}, texte));
+interface EtapeCircuit {
+  outil: "Cegid Loop" | "Dokos Asso";
+  icone: NomIcone;
+  titre: string;
+  texte: string;
+  action?: { libelle: string; faire: () => void };
 }
 
-function atouts(): HTMLElement {
+const CIRCUIT: EtapeCircuit[] = [
+  {
+    outil: "Cegid Loop",
+    icone: "valider",
+    titre: "Rapprochement bancaire",
+    texte:
+      "Chaque mois, rapprochez le relevé de banque dans Cegid Loop : vous êtes sûr que tous les virements reçus sont présents.",
+  },
+  {
+    outil: "Dokos Asso",
+    icone: "import",
+    titre: "Import des factures",
+    texte:
+      "Les factures du mois entrent dans Dokos par l'import Factures : un modèle rempli, vérifié ligne par ligne, créé en brouillon, puis validé dans Dokos.",
+    action: {
+      libelle: "Import › Factures",
+      faire: () => {
+        ouvrirOnglet("import");
+        signaler<DemandeImport>("dokos:importer", { cas: "factures" });
+      },
+    },
+  },
+  {
+    outil: "Cegid Loop",
+    icone: "archive",
+    titre: "Virements en compte d'attente 511X",
+    texte:
+      "Dans Cegid Loop, les virements reçus sont passés sur un compte d'attente 511X, le temps de savoir quelle facture chacun règle.",
+  },
+  {
+    outil: "Dokos Asso",
+    icone: "assistant",
+    titre: "Rapprochement des paiements",
+    texte:
+      "L'assistant rapproche l'extrait du compte 511X des factures (avec le suivi de scolarité si besoin) et génère le fichier d'import Paiements. Quand il n'est pas sûr, la ligne est en orange : vous la corrigez à la main avant d'importer.",
+    action: { libelle: "Ouvrir le rapprochement", faire: () => signaler<string>("dokos:assistant", "rapprochement") },
+  },
+  {
+    outil: "Dokos Asso",
+    icone: "livre",
+    titre: "Export du grand livre",
+    texte:
+      "Factures et paiements validés dans Dokos sortent dans le grand livre, au format d'import : ils entrent dans Cegid Loop sans ressaisie.",
+    action: {
+      libelle: "Exporter le grand livre",
+      faire: () => {
+        ouvrirOnglet("export");
+        signaler("dokos:grand-livre", null);
+      },
+    },
+  },
+  {
+    outil: "Cegid Loop",
+    icone: "bouclier",
+    titre: "Lettrage par les références",
+    texte:
+      "Les comptes clients sont lettrés grâce aux références des paiements : chaque facture retrouve son virement. C'est la vérification ultime.",
+  },
+];
+
+function circuit(): HTMLElement {
   return h(
-    "div",
-    { class: "atouts" },
-    atout(
-      "eclair",
-      "Saisir en nombre",
-      "Une ligne par article facturé. Copier-coller, recopier vers le bas : un mois de factures se prépare comme une seule. Jusqu'à 2 000 lignes par import.",
-    ),
-    atout(
-      "liste",
-      "Sans faute de frappe",
-      "Clients, articles, factures à régler, modes de paiement : les listes déroulantes du modèle viennent de votre Dokos.",
-    ),
-    atout(
-      "bouclier",
-      "Vérifié avant d'entrer",
-      "Chaque ligne est contrôlée : client introuvable, doublon, montant trop élevé… Rien n'est créé tant que tout n'est pas prêt.",
-    ),
-    atout(
-      "valider",
-      "Vous gardez la main",
-      "Tout arrive en brouillon dans Dokos. Rien ne compte en comptabilité tant que vous n'avez pas validé.",
-    ),
-    atout(
-      "livre",
-      "Prêt pour Cegid Loop",
-      "Le grand livre sort directement au format d'import : plus de rapport à retravailler, plus de macro, plus de ressaisie.",
-    ),
-    atout(
-      "archive",
-      "Une trace de tout",
-      "Fichiers d'import, résultats et exports restent dans Documents\\Dokos : on sait ce qui a été envoyé, et quand. Un fichier se transmet aussi par mail au comptable.",
-    ),
+    "ol",
+    { class: "circuit" },
+    ...CIRCUIT.map((e, i) => {
+      const teinte: Teinte = e.outil === "Cegid Loop" ? "cegid" : "excel";
+      return h(
+        "li",
+        { class: `circuit-etape ${teinte}${i === CIRCUIT.length - 1 ? " ultime" : ""}` },
+        h(
+          "div",
+          { class: "circuit-entete" },
+          h("span", { class: "exemple-numero" }, String(i + 1)),
+          vignette(e.icone, teinte),
+          h("span", { class: "circuit-outil" }, e.outil),
+        ),
+        h("h3", {}, e.titre),
+        h("p", {}, e.texte),
+        e.action ? h("div", { class: "actions" }, bouton(e.action.libelle, "discret", e.action.faire)) : null,
+      );
+    }),
   );
 }
 
@@ -405,8 +459,8 @@ export function creerTutoriel(panneau: HTMLElement): void {
       "Pourquoi tout passe par des tableaux, et comment une facture va de votre tableau jusqu'à la comptabilité.",
     ),
     hero(),
-    h("h2", { class: "titre-bloc" }, "Pourquoi passer par Excel ?"),
-    atouts(),
+    h("h2", { class: "titre-bloc" }, "Le circuit du mois"),
+    circuit(),
     h("h2", { class: "titre-bloc" }, "Avant, après"),
     comparaison(),
     h("h2", { class: "titre-bloc" }, "Une facture de bout en bout"),
