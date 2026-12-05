@@ -46,6 +46,7 @@ pub fn rapprocher<D: Transport, I: Transport>(
     dossier: &Path,
     aujourdhui: Date,
     mut avertissements: Vec<String>,
+    progression: &mut dyn FnMut(ProgressionVue),
 ) -> Resultat<ResultatRapprochementVue> {
     let mode = demande.mode_de_paiement.trim();
     if mode.is_empty() {
@@ -55,9 +56,11 @@ pub fn rapprocher<D: Transport, I: Transport>(
     if releve_chemin.as_os_str().is_empty() {
         return Err(ErreurVue::validation("choisissez d'abord l'extrait de compte"));
     }
+    progression(ProgressionVue::etape("releve"));
     let releve = lire_releve(releve_chemin).map_err(texte)?;
     avertissements.extend(releve.avertissements);
 
+    progression(ProgressionVue::etape("factures"));
     let referentiel = Referentiel::lire(dokos, Cas::Paiements).map_err(texte)?;
     let a_rapprocher = match chemin(&demande.factures) {
         Some(p) => {
@@ -81,6 +84,7 @@ pub fn rapprocher<D: Transport, I: Transport>(
         None => None,
     };
     // Paiements déjà dans Dokos : sans eux, une ligne déjà importée serait proposée à nouveau.
+    progression(ProgressionVue::etape("existants"));
     let existants = match existants::lire(dokos, &releve.mouvements) {
         Ok(p) => p,
         Err(e) => {
@@ -92,6 +96,7 @@ pub fn rapprocher<D: Transport, I: Transport>(
         }
     };
 
+    progression(ProgressionVue::etape("appariement"));
     let mut r = Rapprochement::calculer_avec(releve.mouvements, a_rapprocher, suivi, demande.mois, &existants);
     let brouillons: Vec<&str> = r.deja.iter().flatten().filter(|s| s.brouillon).map(|s| s.paiement.as_str()).collect();
     if !brouillons.is_empty() {
@@ -110,7 +115,9 @@ pub fn rapprocher<D: Transport, I: Transport>(
         // Une réponse trop lente ou en erreur ne coûte que sa facture ; deux échecs de
         // suite (serveur arrêté, modèle bloqué) arrêtent les corrections.
         let mut echecs_de_suite = 0;
-        for f in cas.into_iter().take(AVIS_IA_MAX) {
+        let total = cas.len().min(AVIS_IA_MAX);
+        for (i, f) in cas.into_iter().take(AVIS_IA_MAX).enumerate() {
+            progression(ProgressionVue { etape: "ia", fait: i, total });
             match avis(ia, &r.dossier(f)) {
                 Ok(a) => {
                     echecs_de_suite = 0;
@@ -132,6 +139,7 @@ pub fn rapprocher<D: Transport, I: Transport>(
     r.avertissements.extend(avertissements);
     let avertissements: Vec<String> = r.avertissements.clone();
 
+    progression(ProgressionVue::etape("fichier"));
     let contexte = ContexteModele {
         url_dokos: url_dokos.to_owned(),
         date: aujourdhui.to_string(),
@@ -276,6 +284,7 @@ mod tests {
             &dossier,
             jour,
             Vec::new(),
+            &mut |_| {},
         )
         .expect("rapprochement");
         assert!(vue.fichier.ends_with("paiements-2026-11-03.xlsx"), "{}", vue.fichier);

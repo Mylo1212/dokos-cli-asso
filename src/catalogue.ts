@@ -354,7 +354,7 @@ export function creerCatalogue(options: { surAjout: (article: ArticleVue) => voi
       choisir(unite, catalogue?.unites ?? [], v.unite, "Unité");
       zoneArticle.replaceChildren(
         alerte(
-          remarques.length > 0 ? "attention" : "info",
+          remarques.length > 0 ? "attention" : "ia",
           "Pré-rempli par l'assistant",
           ...remarques.map((r) => h("p", {}, r)),
           h("p", {}, "Relisez les champs puis cliquez sur « Créer désactivé » : l'article reste à activer."),

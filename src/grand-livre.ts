@@ -157,7 +157,7 @@ export function creerGrandLivre(): GrandLivre {
     }
     resultat.replaceChildren(
       alerte(
-        remarques.length > 0 ? "attention" : "info",
+        remarques.length > 0 ? "attention" : "ia",
         "Pré-rempli par l'assistant",
         ...remarques.map((r) => h("p", {}, r)),
         h("p", {}, "Relisez les champs, puis cliquez sur « Créer le fichier Excel »."),

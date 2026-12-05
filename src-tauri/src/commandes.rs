@@ -6,6 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
+use tauri::ipc::Channel;
+
 use dokos_config::journal::{Action, journaliser_action};
 use dokos_config::{Config, Profil};
 use dokos_core::date::Date;
@@ -495,11 +497,23 @@ pub async fn choisir_fichier() -> Resultat<Option<String>> {
 }
 
 #[tauri::command]
-pub async fn analyser_import(cas_nom: String, chemin: String, choix: Vec<ChoixImport>) -> Resultat<AnalyseVue> {
+pub async fn analyser_import(
+    cas_nom: String,
+    chemin: String,
+    choix: Vec<ChoixImport>,
+    progression: Channel<ProgressionVue>,
+) -> Resultat<AnalyseVue> {
     bloquant(move || {
         let cas = services_import::cas(&cas_nom)?;
         let (config, dokos) = connexions::connecter(profil(cas.profil())?)?;
-        services_import::analyser_un_fichier(&dokos, cas, Path::new(&chemin), config.societe.as_deref(), &choix)
+        services_import::analyser_un_fichier(
+            &dokos,
+            cas,
+            Path::new(&chemin),
+            config.societe.as_deref(),
+            &choix,
+            &mut signaler(&progression),
+        )
     })
     .await
 }
@@ -511,6 +525,7 @@ pub async fn creer_import(
     choix: Vec<ChoixImport>,
     seulement_prets: bool,
     autoriser_doublon: bool,
+    progression: Channel<ProgressionVue>,
 ) -> Resultat<ResultatImportVue> {
     bloquant(move || {
         let cas = services_import::cas(&cas_nom)?;
@@ -526,6 +541,7 @@ pub async fn creer_import(
             seulement_prets,
             si_doublon(autoriser_doublon),
             &dossier_documents()?,
+            &mut signaler(&progression),
         );
         match &resultat {
             Ok(r) => {
@@ -572,6 +588,7 @@ pub async fn modes_de_paiement() -> Resultat<Vec<String>> {
 pub async fn rapprocher_paiements(
     demande: DemandeRapprochement,
     aujourdhui: String,
+    progression: Channel<ProgressionVue>,
 ) -> Resultat<ResultatRapprochementVue> {
     bloquant(move || {
         let (config, dokos) = connexions::connecter(profil(dokos_import::Cas::Paiements.profil())?)?;
@@ -596,9 +613,20 @@ pub async fn rapprocher_paiements(
             &dossier_documents()?,
             self::aujourdhui(&aujourdhui)?,
             avertissements,
+            &mut signaler(&progression),
         )
     })
     .await
+}
+
+/// Envoie l'avancement à l'interface. Un message perdu (fenêtre fermée…)
+/// n'interrompt jamais le traitement.
+fn signaler(canal: &Channel<ProgressionVue>) -> impl FnMut(ProgressionVue) + '_ {
+    move |p| {
+        if let Err(e) = canal.send(p) {
+            tracing::debug!("progression non transmise : {e}");
+        }
+    }
 }
 
 fn dossier_documents() -> Resultat<PathBuf> {

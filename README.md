@@ -19,20 +19,20 @@ Open WebUI : commencez par une instance de test.
 
 | Section | Contenu |
 |---|---|
-| **Ventes** (Créer) | Devis, commande ou facture en brouillon. Client et articles choisis dans des listes déroulantes ; **prix unitaire HT facultatif** par ligne (vide : prix de Dokos). Ou « À partir d'un modèle » : copie d'un document étiqueté « Template ». Catalogue des groupes d'articles. |
+| **Ventes** (Créer) | Devis, commande ou facture en brouillon, avec l'aperçu du document pendant la saisie. Client et articles choisis dans des listes déroulantes ; **prix unitaire HT facultatif** par ligne (vide : prix de Dokos). Ou « À partir d'un modèle » : copie d'un document étiqueté « Template ». Catalogue des groupes d'articles. |
 | **Import** | Un modèle Excel généré depuis votre Dokos, analysé ligne par ligne, création tout ou rien : **Factures** (plusieurs articles par facture, regroupés automatiquement), **Paiements** (écritures de paiement en brouillon, un paiement pouvant régler plusieurs factures d'un client avec le montant de chacune), **Articles**, **Clients**. |
 | **Export** | Clients, articles, devis, commandes, factures ou employés dans un fichier Excel, avec filtres (client, groupe, territoire, période, statut, nom) en listes déroulantes. **Grand livre** d'un journal comptable et d'une période, directement au format d'import (colonnes DATE à REFINTERNE), avec le journal du fichier au choix : **VEN** ou **REC**. Lecture seule. |
 | **Suivi** | Mes brouillons (et « Commander » / « Facturer »), factures en retard. Lecture seule, sauf la transformation qui crée un brouillon. |
 | **Dons** | Reçus fiscaux à valider, avec leur état : prêt (HelloAsso avec référence de transaction), à vérifier sur Cegid Loop (virement, chèque), à vérifier, ne pas valider (paiement non abouti, validation qui échouerait). Lien vers Dokos pour valider ; export des écritures de dons (journal Dons_Adhesions, REC) pour Cegid Loop. Lecture seule. |
 | **Tutoriel** | Pourquoi tout passe par Excel entre Dokos et Cegid Loop : schéma avec Excel au centre, circuit du mois (rapprochement bancaire, factures, compte d'attente 511X, rapprochement des paiements, grand livre, lettrage), avant/après, et une facture suivie de bout en bout (modèle rempli → validation dans Dokos → lignes du grand livre VEN ou REC → import dans Cegid Loop), avec un bouton vers chaque onglet. |
 | **Accueil**, **Réglages** | Tableau de bord ; adresse de Dokos et clés API. |
-| **Assistant** (panneau de droite) | Trois modes : **Discussion** (Open WebUI : explique le logiciel, pré-remplit Ventes, Export, Import, Grand livre et un nouvel article), **Aide** (le guide, sans IA) et **Rapprochement** (extrait de compte PDF + factures + suivi de scolarité → fichier d'import Paiements à relire). |
+| **Assistant** (barre en bas, qui se déplie) | Trois modes : **Discussion** (Open WebUI : explique le logiciel, pré-remplit Ventes, Export, Import, Grand livre et un nouvel article), **Aide** (le guide, sans IA) et **Rapprochement** (extrait de compte PDF + factures + suivi de scolarité → fichier d'import Paiements à relire). |
 
 Guide complet : `docs/guide-utilisateur.md`. Droits des utilisateurs API :
 `docs/utilisateurs-api.md`.
 
 `Ctrl+K` cherche une action, un client ou un article ; `Ctrl+1` à `Ctrl+7`
-changent d'onglet, `Ctrl+Entrée` vérifie, `Ctrl+J` montre l'assistant.
+changent d'onglet, `Ctrl+Entrée` vérifie, `Ctrl+J` déplie l'assistant.
 
 ## Arborescence
 
@@ -90,7 +90,7 @@ les fichiers que dans `Documents\Dokos` (`modeles`, `exports`, journal des actio
 
 ## Assistant IA
 
-Un panneau **Assistant**, à droite de chaque onglet, a trois modes.
+Une barre **Assistant**, en bas de chaque onglet, se déplie en feuille et a trois modes.
 
 - **Discussion** : un chatbot qui explique le logiciel et qualifie la demande
   (une question à la fois), indique l'onglet où la faire, explique la procédure

@@ -746,3 +746,20 @@ pub struct DemandeVenteModele {
     pub depart: String,
     pub quantites: Vec<QuantiteModele>,
 }
+
+/// Avancement d'un traitement long (rapprochement, import), envoyé à
+/// l'interface pendant le calcul. `etape` est un identifiant court, le libellé
+/// est choisi côté interface ; `total == 0` : avancement inconnu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ProgressionVue {
+    pub etape: &'static str,
+    pub fait: usize,
+    pub total: usize,
+}
+
+impl ProgressionVue {
+    /// Début d'une étape dont on ne connaît pas la durée.
+    pub fn etape(etape: &'static str) -> Self {
+        Self { etape, fait: 0, total: 0 }
+    }
+}

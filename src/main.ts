@@ -127,7 +127,6 @@ document.addEventListener("ouvrir-onglet", (e) => {
 
 const chat = initialiserChat({
   panneau: document.querySelector<HTMLElement>("#chat")!,
-  disposition: document.querySelector<HTMLElement>(".disposition")!,
   boutonEntete: menu.boutonAssistant,
   ongletCourant: () => courant,
 });

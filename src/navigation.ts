@@ -79,6 +79,7 @@ export function creerMenu(
       { type: "button", class: "menu-lien", "data-onglet": s.id, title: `${s.libelle} (Ctrl+${s.touche})` },
       icone(s.icone),
       h("span", { class: "menu-texte" }, s.libelle),
+      h("kbd", { class: "menu-touche menu-texte", "aria-hidden": "true" }, s.touche),
       s.id === "suivi" ? pastilleSuivi : null,
     );
     b.addEventListener("click", () => options.surSection(s.id));
@@ -119,7 +120,7 @@ export function creerMenu(
 
   const boutonAssistant = h(
     "button",
-    { type: "button", class: "menu-lien", "aria-pressed": "true", title: "Afficher ou masquer l'assistant (Ctrl+J)" },
+    { type: "button", class: "menu-lien", "aria-expanded": "false", title: "Déplier ou replier l'assistant (Ctrl+J)" },
     icone("assistant"),
     h("span", { class: "menu-texte" }, "Assistant"),
   );
