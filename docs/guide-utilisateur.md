@@ -281,32 +281,109 @@ fois, avec votre comptable.
 
 ## Assistant IA
 
-Le panneau **Assistant**, à droite de chaque onglet, est une discussion. Il
-peut aussi **chercher un client ou un article** dans Dokos (« le téléphone de
-la mairie de Crest », « avez-vous une salle de réunion ? ») : les fiches
+Le panneau **Assistant**, à droite de chaque onglet, a trois modes, choisis
+en haut du panneau (le dernier est retenu) : **Discussion**, **Aide** et
+**Rapprochement**. Dans `Ctrl+K` : « Aide » et « Rapprocher des paiements ».
+
+### Discussion
+
+Une discussion avec l'IA (Open WebUI), qui a deux rôles :
+
+- **Expliquer le logiciel** : ce que fait chaque onglet, le circuit
+  Dokos → Excel → Cegid Loop, les étapes d'un import ou d'un export, d'après
+  ce guide. Les suggestions « Comprendre » de l'accueil en donnent des exemples.
+- **Pré-remplir un formulaire** : devis, commande ou facture (Ventes), liste à
+  exporter (Export), cas d'import (Import), grand livre (journal, période,
+  `VEN` ou `REC`) et nouvel article (code, libellé, groupe, unité).
+
+1. Écrivez ce que vous voulez faire (« faire un devis », « le grand livre des
+   ventes d'octobre », « créer l'article Atelier poterie »…), ou cliquez une
+   suggestion. **Entrée** envoie, **Maj + Entrée** va à la ligne.
+2. L'assistant pose une question si la demande est floue (devis ou facture ?
+   quel client ? quelles dates ?), indique l'onglet où la faire et explique la
+   procédure étape par étape.
+3. Quand il a l'essentiel, il propose un bouton : **Pré-remplir dans …**,
+   **Pré-remplir le grand livre**, **Pré-remplir le nouvel article** ou
+   **Ouvrir l'import**. L'onglet s'ouvre et son formulaire se remplit. Les
+   clients, articles, journaux, groupes et unités sont recherchés dans Dokos ;
+   introuvable ou ambigu → la remarque s'affiche et vous choisissez dans la
+   liste. Il ne remplit jamais de prix.
+4. Relisez le formulaire, puis créez vous-même : l'assistant ne crée et ne
+   valide rien (un article pré-rempli est créé **désactivé**, par vous).
+
+Il peut aussi **chercher un client ou un article** dans Dokos (« le téléphone
+de la mairie de Crest », « avez-vous une salle de réunion ? ») : les fiches
 trouvées s'affichent avec toutes leurs informations, un lien vers Dokos et un
 bouton **Utiliser dans Ventes** (client) ou **Ajouter à une vente** (article).
 Le stock n'est pas affiché.
 
-1. Écrivez ce que vous voulez faire (« faire un devis », « importer des
-   factures », « la liste des clients »…), ou cliquez une suggestion. **Entrée**
-   envoie, **Maj + Entrée** va à la ligne.
-2. L'assistant pose une question si la demande est floue (devis ou facture ?
-   quel client ? quelles dates ?), indique l'onglet où la faire et explique la
-   procédure étape par étape.
-3. Quand il a l'essentiel, il propose **Pré-remplir dans …** : l'onglet s'ouvre
-   et son formulaire se remplit (Ventes, Export). Les clients,
-   articles et groupes sont recherchés dans Dokos ; s'il y a plusieurs
-   candidats, les boutons de choix apparaissent dans la discussion. Il ne
-   remplit jamais de prix : saisissez-les vous-même.
-4. Relisez le formulaire, puis créez vous-même : l'assistant ne crée et ne
-   valide rien, et il ne voit pas vos données Dokos (pour les consulter :
-   Export ou Suivi).
-
 **↺** recommence une discussion, **×**, le bouton **Assistant** du menu ou
-`Ctrl+J` masque le panneau. Les messages partent vers votre serveur Open WebUI ; si
-l'assistant est désactivé dans Réglages, le panneau le signale et les
-formulaires restent utilisables à la main.
+`Ctrl+J` masque le panneau. Les messages partent vers votre serveur Open WebUI ;
+si l'assistant est désactivé dans Réglages, la Discussion le signale et propose
+l'Aide, qui fonctionne sans IA.
+
+### Aide
+
+Ce guide, consultable dans le panneau sans connexion ni IA : une section par
+partie, à déplier, et un champ de recherche (accents et majuscules ignorés).
+Une section qui parle d'un onglet a un bouton pour l'ouvrir ; **Demander à
+l'assistant** envoie la recherche à la Discussion.
+
+## Rapprochement des paiements
+
+Dans le panneau **Assistant › Rapprochement**. Il prépare un **fichier
+d'import Paiements** à partir de l'extrait de compte : vous le relisez, puis
+l'importez dans **Import › Paiements**. Rien n'est enregistré dans Dokos à
+cette étape.
+
+1. **Extrait de compte** (obligatoire) : le PDF exporté de la comptabilité
+   (une ligne par écriture : date, journal, pièce, libellé, montant, solde), ou
+   un tableau (`.xlsx`, `.csv`…) avec des colonnes Date, Libellé et Montant (ou
+   Débit et Crédit). Le côté des encaissements est reconnu seul ; l'autre est
+   ignoré.
+2. **Factures à rapprocher** (facultatif) : un tableau listant des numéros de
+   facture (par exemple un export de Dokos). Client, date et reste dû sont
+   repris de Dokos. Sans fichier : **toutes les factures à régler** de Dokos.
+3. **Suivi de scolarité** (facultatif) : le tableau tenu à la main, une ligne
+   par famille (enfants, parents, puis pour chaque mois le montant et la date
+   de réception). Il aide à trancher : quel parent paie quoi, quel mois un
+   virement règle, virement commun à deux parents.
+4. **Mois réglé** : par défaut, celui de la plupart des factures.
+   **Mode de paiement** : celui des paiements créés (« Virement » par défaut).
+5. **Préparer le fichier d'import**.
+
+Le rapprochement suit des **règles fixes**, sans IA :
+
+- avec le suivi : chaque virement est rattaché à une famille (nom d'un parent,
+  libellés tronqués compris, ou prénom d'un enfant), puis aux montants notés
+  dans le suivi à la même date (ou à quelques jours près) ; la facture réglée
+  est celle du parent concerné, pour le mois choisi ;
+- sans suivi, ou pour ce que le suivi n'explique pas : nom du client dans le
+  libellé et montant égal au reste dû (ou somme exacte de plusieurs factures).
+
+Chaque ligne du relevé reçoit un état : **rapproché**, **à vérifier** (avec la
+raison), **non rapproché**, **autre mois** (réglé, mais pour un autre mois que
+celui choisi) ou **ignoré** (débits).
+
+Le fichier, enregistré dans `Documents\Dokos\rapprochements`, est le modèle
+**Paiements** habituel avec l'onglet **Données** rempli : une ligne par
+facture réglée (facture, date du virement, montant, mode, référence =
+journal, pièce et libellé du relevé). Les lignes **à vérifier** sont en
+**orange**, avec une note qui dit pourquoi ; décochez « Mettre aussi dans le
+fichier les lignes à vérifier » pour ne garder que les lignes sûres. La feuille
+**Rapprochement** reprend chaque ligne du relevé avec son état, puis chaque
+facture avec ce qui lui est affecté.
+
+Le panneau résume le résultat et liste les factures à regarder (à vérifier,
+réglées en partie, sans paiement). **Ouvrir le fichier** pour le relire ;
+**Importer ce fichier** ouvre Import › Paiements avec le fichier chargé et
+analysé : la création reste à lancer, tout ou rien.
+
+**Second avis de l'IA** (case facultative, assistant actif) : pour chaque
+facture à vérifier (30 au plus), l'IA reçoit son dossier (proposition du
+logiciel, suivi de la famille, virements reçus) et dit quel virement elle
+retiendrait. Son avis s'affiche à côté (d'accord ou non) et dans le fichier ;
+il **ne change jamais** le rapprochement.
 
 ## En cas de problème
 

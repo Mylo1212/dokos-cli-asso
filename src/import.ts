@@ -5,8 +5,16 @@ import { api, type AnalyseVue, type CasVue, type ChoixImport, type LigneImportVu
 import { alerte, bouton, caseACocher, h, lienDokos, lienFichier, occupe, tableau } from "./dom";
 import { perimerSuivi, viderListes } from "./donnees";
 
+/** Demande venue du chatbot ou du rapprochement : un cas, et éventuellement un fichier à analyser. */
+export interface DemandeImport {
+  cas: string;
+  chemin?: string;
+}
+
 export function initialiserImport(panneau: HTMLElement): void {
   let cas: CasVue | null = null;
+  let tousLesCas: CasVue[] | null = null;
+  let enAttente: DemandeImport | null = null;
   let chemin: string | null = null;
   let analyse: AnalyseVue | null = null;
   const choix = new Map<string, ChoixImport>();
@@ -91,12 +99,36 @@ export function initialiserImport(panneau: HTMLElement): void {
           return b;
         }),
       );
+      tousLesCas = liste;
       const premier = liste[0];
       if (premier) choisirCas(premier);
+      if (enAttente) appliquer(enAttente);
     } catch (e) {
       listeCas.replaceChildren(alerte("erreur", "Cas d'import illisibles", String(e)));
     }
   }
+
+  /** Choisit le cas demandé et, si un fichier est donné, le charge et l'analyse. Rien n'est créé. */
+  function appliquer(demande: DemandeImport) {
+    if (!tousLesCas) {
+      enAttente = demande;
+      return;
+    }
+    enAttente = null;
+    const c = tousLesCas.find((x) => x.nom === demande.cas);
+    if (!c) {
+      zoneFichier.replaceChildren(alerte("attention", "Cas d'import inconnu", demande.cas));
+      return;
+    }
+    choisirCas(c);
+    zoneFichier.replaceChildren();
+    if (demande.chemin) {
+      chemin = demande.chemin;
+      nomFichier.textContent = demande.chemin;
+      void analyser();
+    }
+  }
+  document.addEventListener("dokos:importer", (e) => appliquer((e as CustomEvent<DemandeImport>).detail));
 
   async function analyser() {
     if (!cas || !chemin)

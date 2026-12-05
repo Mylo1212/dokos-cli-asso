@@ -76,6 +76,20 @@ const palette = creerPalette({
       action: () => chat.basculer(),
     },
     {
+      libelle: "Aide : le guide de l'utilisateur",
+      groupe: "Assistant",
+      icone: "aide",
+      mots: "guide mode d'emploi documentation comment faire expliquer",
+      action: () => chat.ouvrir("aide"),
+    },
+    {
+      libelle: "Rapprocher des paiements",
+      groupe: "Assistant",
+      icone: "valider",
+      mots: "rapprochement releve extrait de compte banque virements reglements scolarite suivi import paiements",
+      action: () => chat.ouvrir("rapprochement"),
+    },
+    {
       libelle: "Réduire ou déployer le menu",
       groupe: "Affichage",
       icone: "menu",

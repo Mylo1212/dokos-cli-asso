@@ -11,7 +11,7 @@ import {
   type TypeVente,
 } from "./api";
 import { choixCandidats, enregistrerPreRemplissage } from "./assistant";
-import { creerCatalogue } from "./catalogue";
+import { creerCatalogue, type ValeursArticle } from "./catalogue";
 import { alerte, aujourdhui, bouton, champ, h, lienDokos, listeDeroulante, montant, occupe, saisie } from "./dom";
 import { listes, perimerSuivi, prixIndicatif } from "./donnees";
 import { ouvrirOnglet } from "./etat";
@@ -491,6 +491,11 @@ export function initialiserVentes(panneau: HTMLElement): void {
     if (source !== "libre") choisirSource("libre");
     const vide = lignes.find((l) => l.article === null);
     (vide ?? ajouterLigne()).choix.choisir(a);
+  });
+  // Chatbot : « Nouvel article » pré-rempli dans la gestion du catalogue.
+  document.addEventListener("dokos:nouvel-article", (e) => {
+    if (source !== "libre") choisirSource("libre");
+    void catalogue.nouvelArticle((e as CustomEvent<ValeursArticle>).detail);
   });
   // Accueil et palette : « Nouveau devis », « Nouvelle commande », « Nouvelle facture ».
   document.addEventListener("dokos:nouvelle-vente", (e) => {

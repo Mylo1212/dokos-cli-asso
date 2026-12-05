@@ -9,7 +9,15 @@ import { api, type JournalVue } from "./api";
 import { alerte, bouton, champ, h, lienFichier, listeDeroulante, occupe, saisie, selection } from "./dom";
 import { listes } from "./donnees";
 import { enregistrerPreference, preference } from "./etat";
-import { demandeGrandLivre, dossierDe, JOURNAUX_FICHIER, moisPrecedent, nombreFrancais, pluriel } from "./valeurs";
+import {
+  demandeGrandLivre,
+  dossierDe,
+  JOURNAUX_FICHIER,
+  moisPrecedent,
+  nombreFrancais,
+  pluriel,
+  sansAccents,
+} from "./valeurs";
 
 const PREFERENCE_JOURNAL = "grand-livre.journal";
 const PREFERENCE_JOURNAL_FICHIER = "grand-livre.journal-fichier";
@@ -20,6 +28,26 @@ export interface GrandLivre {
   carte: HTMLDivElement;
   /** Appelée quand la carte est montrée : retrouve le dernier journal choisi. */
   afficher: () => void;
+  /** Pré-remplit la carte (chatbot) ; l'export reste lancé par l'utilisateur. */
+  remplir: (valeurs: ValeursGrandLivre) => Promise<void>;
+}
+
+/** Champs proposés par l'assistant, déjà vérifiés par Rust (dates, VEN/REC). */
+export interface ValeursGrandLivre {
+  journal: string | null;
+  du: string | null;
+  au: string | null;
+  journalFichier: string | null;
+}
+
+/** Journal de Dokos désigné par `texte` : identifiant, code, ou libellé contenant le texte. */
+export function trouverJournal(tous: JournalVue[], texte: string): JournalVue | null {
+  const cherche = sansAccents(texte.trim());
+  if (!cherche) return null;
+  const exact = tous.find((j) => [j.id, j.code, j.libelle].some((v) => sansAccents(v) === cherche));
+  if (exact) return exact;
+  const proches = tous.filter((j) => sansAccents(`${j.id} ${j.libelle} ${j.typeJournal}`).includes(cherche));
+  return proches.length === 1 ? (proches[0] ?? null) : null;
 }
 
 export function creerGrandLivre(): GrandLivre {
@@ -111,8 +139,35 @@ export function creerGrandLivre(): GrandLivre {
     resultat,
   );
 
+  async function remplir(v: ValeursGrandLivre) {
+    if (v.du) du.value = v.du;
+    if (v.au) au.value = v.au;
+    if (v.journalFichier && JOURNAUX_FICHIER.some((j) => j === v.journalFichier)) {
+      journalFichier.value = v.journalFichier;
+    }
+    const remarques: string[] = [];
+    if (v.journal) {
+      try {
+        const trouve = trouverJournal(await listes.journaux(), v.journal);
+        if (trouve) choixJournal.choisir(trouve);
+        else remarques.push(`Journal « ${v.journal} » introuvable ou ambigu dans Dokos : choisissez-le dans la liste.`);
+      } catch {
+        remarques.push("Liste des journaux illisible : choisissez le journal dans la liste.");
+      }
+    }
+    resultat.replaceChildren(
+      alerte(
+        remarques.length > 0 ? "attention" : "info",
+        "Pré-rempli par l'assistant",
+        ...remarques.map((r) => h("p", {}, r)),
+        h("p", {}, "Relisez les champs, puis cliquez sur « Créer le fichier Excel »."),
+      ),
+    );
+  }
+
   return {
     carte,
+    remplir,
     afficher: () => {
       if (journal) return;
       // Retrouve le dernier journal choisi, sans bloquer l'écran si Dokos ne répond pas.

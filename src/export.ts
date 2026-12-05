@@ -19,7 +19,7 @@ import {
   saisie,
 } from "./dom";
 import { listes } from "./donnees";
-import { creerGrandLivre } from "./grand-livre";
+import { creerGrandLivre, type ValeursGrandLivre } from "./grand-livre";
 import { demandeListe, dossierDe } from "./valeurs";
 
 /** Clé du bouton « Grand livre » parmi les listes. */
@@ -254,6 +254,11 @@ export function initialiserExport(panneau: HTMLElement): void {
 
   // Palette : « Exporter le grand livre ».
   document.addEventListener("dokos:grand-livre", () => montrerGrandLivre(true));
+  // Chatbot : grand livre pré-rempli (journal, période, journal du fichier).
+  document.addEventListener("dokos:formulaire-grand-livre", (e) => {
+    montrerGrandLivre(true);
+    void grandLivre.remplir((e as CustomEvent<ValeursGrandLivre>).detail);
+  });
 
   void api
     .listesExportables()

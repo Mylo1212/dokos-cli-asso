@@ -1143,6 +1143,188 @@ label.case {
   font-size: 12px;
 }
 
+/* Modes du panneau : Discussion, Aide, Rapprochement. */
+.chat-modes {
+  display: flex;
+  margin: 10px 12px 0;
+}
+
+.chat-modes button {
+  flex: 1;
+  padding: 5px 6px;
+  font-size: 13px;
+}
+
+.chat-mode {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-mode-page {
+  overflow-y: auto;
+  padding: 4px 16px 16px;
+}
+
+.groupe-pistes + .groupe-pistes {
+  margin-top: 6px;
+}
+
+.titre-pistes {
+  margin: 10px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--texte-doux);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.groupe-pistes .pistes {
+  margin-top: 6px;
+}
+
+/* Aide : le guide en sections repliables. */
+.aide-recherche {
+  display: flex;
+  gap: 6px;
+  margin: 10px 0 6px;
+}
+
+.aide-recherche input {
+  flex: 1;
+  min-width: 0;
+}
+
+.aide-section {
+  border-bottom: 1px solid var(--bordure);
+}
+
+.aide-section summary {
+  cursor: pointer;
+  padding: 9px 0;
+  font-weight: 600;
+}
+
+.aide-corps {
+  padding-bottom: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.aide-corps p,
+.aide-corps ul,
+.aide-corps ol {
+  margin: 0 0 8px;
+}
+
+.aide-corps ul,
+.aide-corps ol {
+  padding-left: 20px;
+}
+
+.aide-corps h4 {
+  margin: 12px 0 6px;
+  font-size: 13px;
+}
+
+.aide-corps code {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--surface-douce);
+}
+
+.aide-corps table {
+  font-size: 12px;
+}
+
+/* Rapprochement des paiements. */
+.rapprochement {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 10px;
+}
+
+.rapprochement .case {
+  font-size: 13px;
+}
+
+.choix-fichier {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+}
+
+.choix-fichier .actions {
+  margin-top: 4px;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+.choix-fichier .chemin {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grille-etroite {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.rapprochement h3 {
+  margin: 6px 0 0;
+  font-size: 14px;
+}
+
+.facture-rapprochee {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border-left: 3px solid var(--attention);
+  background: var(--attention-doux);
+  font-size: 13px;
+}
+
+.facture-rapprochee.erreur {
+  border-left-color: var(--erreur);
+  background: var(--erreur-doux);
+}
+
+.facture-rapprochee .reference {
+  margin: 4px 0 0;
+}
+
+.avis-ia {
+  margin: 6px 0 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--bordure-forte);
+  font-size: 12px;
+}
+
+.avis-ia.accord {
+  border-left-color: var(--succes);
+}
+
+.avis-ia.desaccord {
+  border-left-color: var(--attention);
+}
+
+.avertissements summary {
+  cursor: pointer;
+  color: var(--texte-doux);
+  font-size: 13px;
+}
+
 .chat-desactive {
   padding: 24px 18px;
   color: var(--texte-doux);

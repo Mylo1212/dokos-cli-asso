@@ -8,6 +8,29 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ### Ajouté
 
+- **Assistant à trois modes** (en haut du panneau, dernier mode retenu) :
+  - **Discussion** : explique le fonctionnement du logiciel (onglets, circuit
+    Dokos → Excel → Cegid Loop) et pré-remplit en plus **Import** (cas d'usage),
+    le **grand livre** (journal, période, `VEN`/`REC`) et un **nouvel article**
+    (code, libellé, groupe, unité ; créé désactivé par l'utilisateur). Valeurs
+    vérifiées en Rust ; journal, groupe et unité retrouvés dans les listes de
+    Dokos, jamais créés. Accueil en deux groupes de suggestions, « Comprendre »
+    et « Faire ».
+  - **Aide** : le guide de l'utilisateur dans le panneau, sans IA, en sections
+    repliables avec recherche (accents ignorés) et bouton vers l'onglet décrit.
+    Proposée quand l'IA est désactivée.
+  - **Rapprochement des paiements** : extrait de compte (PDF de la
+    comptabilité, ou tableau), factures à rapprocher (facultatif : sinon toutes
+    celles à régler dans Dokos) et suivi de scolarité (facultatif) → fichier
+    d'import **Paiements** pré-rempli dans `Documents\Dokos\rapprochements`,
+    lignes à vérifier en orange avec leur raison, feuille « Rapprochement »
+    (état de chaque ligne du relevé et de chaque facture). Règles fixes
+    (famille du suivi, parent payeur, mois, montants ; à défaut nom et montant) ;
+    second avis facultatif de l'IA par facture à vérifier, affiché sans rien
+    modifier. **Importer ce fichier** ouvre Import › Paiements, fichier chargé
+    et analysé. Rien n'est écrit dans Dokos.
+  - `Ctrl+K` : « Aide » et « Rapprocher des paiements ».
+
 - **Onglet Tutoriel** (`Ctrl+7`, en bas du menu ; lien depuis l'Accueil ;
   « Tutoriel » dans `Ctrl+K`) : pourquoi tout passe par Excel entre Dokos et
   Cegid Loop. Schéma avec Excel au centre (import vers Dokos, export du grand

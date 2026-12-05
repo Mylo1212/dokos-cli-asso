@@ -24,7 +24,8 @@ Open WebUI : commencez par une instance de test.
 | **Export** | Clients, articles, devis, commandes, factures ou employés dans un fichier Excel, avec filtres (client, groupe, territoire, période, statut, nom) en listes déroulantes. **Grand livre** d'un journal comptable et d'une période, directement au format d'import (colonnes DATE à REFINTERNE), avec le journal du fichier au choix : **VEN** ou **REC**. Lecture seule. |
 | **Suivi** | Mes brouillons (et « Commander » / « Facturer »), factures en retard. Lecture seule, sauf la transformation qui crée un brouillon. |
 | **Tutoriel** | Pourquoi tout passe par Excel entre Dokos et Cegid Loop : schéma avec Excel au centre, atouts, avant/après, et une facture suivie de bout en bout (modèle rempli → validation dans Dokos → lignes du grand livre VEN ou REC → import dans Cegid Loop), avec un bouton vers chaque onglet. |
-| **Accueil**, **Réglages**, **Assistant** | Tableau de bord ; adresse de Dokos et clés API ; chatbot Open WebUI qui qualifie la demande et pré-remplit Ventes ou Export. |
+| **Accueil**, **Réglages** | Tableau de bord ; adresse de Dokos et clés API. |
+| **Assistant** (panneau de droite) | Trois modes : **Discussion** (Open WebUI : explique le logiciel, pré-remplit Ventes, Export, Import, Grand livre et un nouvel article), **Aide** (le guide, sans IA) et **Rapprochement** (extrait de compte PDF + factures + suivi de scolarité → fichier d'import Paiements à relire). |
 
 Guide complet : `docs/guide-utilisateur.md`. Droits des utilisateurs API :
 `docs/utilisateurs-api.md`.
@@ -50,7 +51,8 @@ src-tauri/                   appli Tauri + racine du workspace (resolver 3, MSRV
 │   modele_vente.rs          documents « Template » : liste, lecture, copie avec client, dates, quantités
 │   fiche.rs                 fiches clients et articles détaillées (chatbot), lecture seule
 ├─ dokos-import/             modèles Excel générés depuis Dokos, analyse, création tout ou rien ; écriture des exports
-├─ assistant-core/           IA : client Open WebUI, extractions, propositions vérifiées
+│   rapprochement/           relevé (PDF via pdf-extract, ou tableau), factures, suivi, règles d'appariement, fichier Paiements
+├─ assistant-core/           IA : client Open WebUI, extractions, propositions vérifiées, second avis du rapprochement
 ├─ dokos-config/             config.toml, profils, trousseau, journal et diagnostic
 └─ dokos-cli/                binaire `dokos`
 ```
@@ -86,12 +88,24 @@ les fichiers que dans `Documents\Dokos` (`modeles`, `exports`, journal des actio
 
 ## Assistant IA
 
-Un panneau **Assistant**, à droite de chaque onglet, est un chatbot : il
-qualifie la demande (une question à la fois), indique l'onglet où la faire,
-explique la procédure et, quand il a l'essentiel, propose **Pré-remplir dans …**
-(Ventes, Export). On relit, puis on crée comme d'habitude. Sa
-référence est `docs/guide-utilisateur.md`, joint à la compilation ; il ne voit
-pas les données de Dokos. Il ne remplit jamais de prix.
+Un panneau **Assistant**, à droite de chaque onglet, a trois modes.
+
+- **Discussion** : un chatbot qui explique le logiciel et qualifie la demande
+  (une question à la fois), indique l'onglet où la faire, explique la procédure
+  et, quand il a l'essentiel, propose de pré-remplir : Ventes et Export (demande
+  reformulée puis extraction dédiée), Import (cas), Grand livre (journal,
+  période, VEN/REC) et nouvel article (code, libellé, groupe, unité), ces trois
+  derniers vérifiés en Rust sans second appel. On relit, puis on crée comme
+  d'habitude. Sa référence est `docs/guide-utilisateur.md`, joint à la
+  compilation ; il ne voit pas les données de Dokos. Il ne remplit jamais de prix.
+- **Aide** : le même guide, en sections repliables avec recherche, sans IA.
+- **Rapprochement** : extrait de compte (PDF ou tableau) + factures à
+  rapprocher (facultatif : sinon toutes celles à régler) + suivi de scolarité
+  (facultatif) → `Documents\Dokos\rapprochements\paiements-<date>.xlsx`, le
+  modèle Paiements rempli (lignes à vérifier en orange) et une feuille
+  « Rapprochement ». Des règles fixes rapprochent ; l'IA, si on le demande, ne
+  donne qu'un **second avis** par facture à vérifier, sans rien changer. Rien
+  n'est écrit dans Dokos : on importe ensuite le fichier dans Import › Paiements.
 
 - **Réglages › Assistant IA** : adresse (par défaut `http://mac-studio:8080`,
   nom Tailscale), modèle (par défaut `qwen3.6-35b-a3b`), clé API Open WebUI

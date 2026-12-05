@@ -19,6 +19,7 @@ import {
   selection,
   valeur,
 } from "./dom";
+import { sansAccents } from "./valeurs";
 
 export interface Catalogue {
   carte: HTMLDivElement;
@@ -27,6 +28,26 @@ export interface Catalogue {
   /** Prix indicatif connu d'un article, après affichage du groupe. */
   prixDe: (code: string) => PrixVue | undefined;
   charger: () => Promise<void>;
+  /** Ouvre « Gérer le catalogue » et pré-remplit « Nouvel article » (chatbot) ; rien n'est créé. */
+  nouvelArticle: (valeurs: ValeursArticle) => Promise<void>;
+}
+
+/** Champs proposés par l'assistant ; groupe et unité sont cherchés dans les listes, jamais créés. */
+export interface ValeursArticle {
+  code: string | null;
+  libelle: string | null;
+  groupe: string | null;
+  unite: string | null;
+}
+
+/** Option de `options` égale à `texte` (accents et casse ignorés), sinon la seule qui le contient. */
+export function optionProche(options: string[], texte: string): string | null {
+  const cherche = sansAccents(texte.trim());
+  if (!cherche) return null;
+  const exacte = options.find((o) => sansAccents(o) === cherche);
+  if (exacte !== undefined) return exacte;
+  const proches = options.filter((o) => sansAccents(o).includes(cherche));
+  return proches.length === 1 ? (proches[0] ?? null) : null;
 }
 
 export function creerCatalogue(options: { surAjout: (article: ArticleVue) => void }): Catalogue {
@@ -167,6 +188,18 @@ export function creerCatalogue(options: { surAjout: (article: ArticleVue) => voi
     }
   }
 
+  // Formulaire « Nouvel article », reconstruit à chaque chargement du catalogue.
+  let remplirArticle: ((v: ValeursArticle) => void) | null = null;
+
+  async function nouvelArticle(v: ValeursArticle) {
+    if (corps.hidden) {
+      corps.hidden = false;
+      ouvrir.textContent = "Masquer le catalogue";
+    }
+    if (!catalogue) await charger();
+    if (remplirArticle) remplirArticle(v);
+  }
+
   function construireGestion() {
     const groupesFeuilles = (noeuds: NoeudVue[]): string[] =>
       noeuds.flatMap((n) => (n.enfants.length > 0 ? groupesFeuilles(n.enfants) : [n.id]));
@@ -305,6 +338,31 @@ export function creerCatalogue(options: { surAjout: (article: ArticleVue) => voi
       zoneDeplacement,
     );
     zoneGestion.replaceChildren(details);
+
+    remplirArticle = (v) => {
+      details.open = true;
+      if (v.code) code.value = v.code;
+      if (v.libelle) libelle.value = v.libelle;
+      const remarques: string[] = [];
+      const choisir = (select: HTMLSelectElement, options: string[], texte: string | null, nom: string) => {
+        if (!texte) return;
+        const trouve = optionProche(options, texte);
+        if (trouve !== null) select.value = trouve;
+        else remarques.push(`${nom} « ${texte} » introuvable ou ambigu : choisissez-le dans la liste.`);
+      };
+      choisir(groupeArticle, feuilles, v.groupe, "Groupe");
+      choisir(unite, catalogue?.unites ?? [], v.unite, "Unité");
+      zoneArticle.replaceChildren(
+        alerte(
+          remarques.length > 0 ? "attention" : "info",
+          "Pré-rempli par l'assistant",
+          ...remarques.map((r) => h("p", {}, r)),
+          h("p", {}, "Relisez les champs puis cliquez sur « Créer désactivé » : l'article reste à activer."),
+        ),
+      );
+      details.scrollIntoView({ block: "start" });
+      code.focus();
+    };
   }
 
   const carte = h(
@@ -320,5 +378,11 @@ export function creerCatalogue(options: { surAjout: (article: ArticleVue) => voi
     corps,
     zone,
   );
-  return { carte, groupeChoisi: () => (corps.hidden ? null : groupe), prixDe: (code) => prix.get(code), charger };
+  return {
+    carte,
+    groupeChoisi: () => (corps.hidden ? null : groupe),
+    prixDe: (code) => prix.get(code),
+    charger,
+    nouvelArticle,
+  };
 }

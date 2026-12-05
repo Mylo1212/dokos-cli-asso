@@ -388,8 +388,73 @@ export interface ReponseChat {
   libelleOnglet: string | null;
   /** Demande reformulée à pré-remplir dans `onglet`. */
   preRemplir: string | null;
+  /** Formulaire simple à remplir tel quel. */
+  formulaire: FormulaireVue | null;
+  /** Bouton proposé sous la réponse. */
+  action: "rapprochement" | "aide" | null;
   fiches: FicheVue[];
   donnees: string | null;
+  avertissements: string[];
+}
+
+/** Formulaire pré-rempli par l'assistant (valeurs vérifiées par Rust). */
+export interface FormulaireVue {
+  genre: "import" | "grandLivre" | "article";
+  cas: string | null;
+  journal: string | null;
+  du: string | null;
+  au: string | null;
+  journalFichier: string | null;
+  code: string | null;
+  libelle: string | null;
+  groupe: string | null;
+  unite: string | null;
+}
+
+export interface DemandeRapprochement {
+  releve: string;
+  factures: string | null;
+  suivi: string | null;
+  /** Mois réglé (1 à 12) ; null : celui de la plupart des factures. */
+  mois: number | null;
+  modeDePaiement: string;
+  inclureAVerifier: boolean;
+  ia: boolean;
+}
+
+export interface BilanRapprochement {
+  surs: number;
+  aVerifier: number;
+  nonRapproches: number;
+  autreMois: number;
+  ignores: number;
+  factures: number;
+  facturesReglees: number;
+  facturesAVerifier: number;
+  facturesPartielles: number;
+  facturesSansPaiement: number;
+  montantAffecte: number;
+  lignesImport: number;
+}
+
+export interface FactureRapprochee {
+  id: string;
+  client: string;
+  resteDu: number;
+  statut: "a_verifier" | "partielle" | "sans_paiement" | "reglee";
+  libelleStatut: string;
+  affecte: number;
+  pieces: string[];
+  problemes: string[];
+  avis: { piece: string | null; montant: number | null; explication: string; accord: boolean } | null;
+}
+
+export interface ResultatRapprochement {
+  fichier: string;
+  mois: number | null;
+  avecSuivi: boolean;
+  bilan: BilanRapprochement;
+  factures: FactureRapprochee[];
   avertissements: string[];
 }
 
@@ -449,6 +514,10 @@ export const api = {
   casImport: () => invoke<CasVue[]>("cas_import"),
   genererModele: (casNom: string) => invoke<string>("generer_modele", { casNom }),
   choisirFichier: () => invoke<string | null>("choisir_fichier"),
+  choisirReleve: () => invoke<string | null>("choisir_releve"),
+  modesDePaiement: () => invoke<string[]>("modes_de_paiement"),
+  rapprocherPaiements: (demande: DemandeRapprochement, aujourdhui: string) =>
+    invoke<ResultatRapprochement>("rapprocher_paiements", { demande, aujourdhui }),
   analyserImport: (casNom: string, chemin: string, choix: ChoixImport[]) =>
     invoke<AnalyseVue>("analyser_import", { casNom, chemin, choix }),
   creerImport: (
