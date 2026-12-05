@@ -257,6 +257,9 @@ fn associer(famille: &Famille, virements: &[usize], mouvements: &[Mouvement]) ->
     liens
 }
 
+/// Clé de tri des montants du suivi : (mois, parent) ou (parent, mois).
+type OrdreMontants = fn(&MontantSuivi) -> (usize, usize);
+
 /// Ordre des virements `v` qui couvre exactement les montants `s`, pris mois
 /// par mois, ou parent par parent. Renvoie (montant, virement).
 fn couvrir(
@@ -265,8 +268,7 @@ fn couvrir(
     v: &[usize],
     mouvements: &[Mouvement],
 ) -> Option<Vec<(usize, usize)>> {
-    let ordres: [fn(&MontantSuivi) -> (usize, usize); 2] =
-        [|m| (usize::from(m.mois), m.parent), |m| (m.parent, usize::from(m.mois))];
+    let ordres: [OrdreMontants; 2] = [|m| (usize::from(m.mois), m.parent), |m| (m.parent, usize::from(m.mois))];
     for ordre in ordres {
         let mut tries = s.to_vec();
         tries.sort_by_key(|&i| ordre(&montants[i]));

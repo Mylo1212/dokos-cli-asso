@@ -578,11 +578,10 @@ impl<'a> Etat<'a> {
                 }
             }
         }
-        for m in 0..c.mouvements.len() {
+        for (m, usage) in usages.iter().enumerate() {
             if !self.actives[m] {
                 continue;
             }
-            let usage = &usages[m];
             if let Some(&(fi, _, _)) = usage.first() {
                 let famille = &suivi.familles[fi];
                 let parts: Vec<String> = usage
@@ -636,7 +635,7 @@ impl<'a> Etat<'a> {
                 candidats.push(((c.meme_mois(m, f), nom.min(2), Reverse(c.ecart(m, f)), Reverse(m), Reverse(f)), m, f));
             }
         }
-        candidats.sort_by(|a, b| b.0.cmp(&a.0));
+        candidats.sort_by_key(|a| Reverse(a.0));
         for (_, m, f) in candidats {
             if !self.libre(m) || self.touchee[f] {
                 continue;
@@ -703,7 +702,7 @@ impl<'a> Etat<'a> {
                 candidats.push(((c.meme_mois(m, f), nom.min(2), Reverse(c.ecart(m, f)), Reverse(m)), m, f));
             }
         }
-        candidats.sort_by(|a, b| b.0.cmp(&a.0));
+        candidats.sort_by_key(|a| Reverse(a.0));
         for (_, m, f) in candidats {
             let dispo = c.mouvements[m].montant - self.lignes[m].montant_affecte();
             if self.touchee[f] || dispo < TOLERANCE {
