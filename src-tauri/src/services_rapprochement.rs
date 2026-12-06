@@ -3,6 +3,7 @@
 //! importer. Dokos n'est que lu ; rien n'y est écrit ici.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use assistant_core::OpenWebUi;
 use assistant_core::rapprochement::avis;
@@ -22,6 +23,19 @@ pub const DOSSIER_RAPPROCHEMENTS: &str = "rapprochements";
 const AVIS_IA_MAX: usize = 30;
 /// Échecs de suite de l'IA après lesquels on n'insiste plus.
 const ECHECS_IA_MAX: usize = 2;
+
+/// Demande d'arrêt des corrections de l'IA, posée par l'utilisateur. Elle prend
+/// effet entre deux factures : une réponse déjà demandée à l'IA va à son terme.
+static ARRET_IA: AtomicBool = AtomicBool::new(false);
+
+/// Arrête les corrections de l'IA du rapprochement en cours.
+pub fn arreter_corrections_ia() {
+    ARRET_IA.store(true, Ordering::SeqCst);
+}
+
+fn arret_demande() -> bool {
+    ARRET_IA.load(Ordering::SeqCst)
+}
 
 fn chemin(texte: &Option<String>) -> Option<&Path> {
     texte.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(Path::new)
@@ -116,8 +130,18 @@ pub fn rapprocher<D: Transport, I: Transport>(
         // suite (serveur arrêté, modèle bloqué) arrêtent les corrections.
         let mut echecs_de_suite = 0;
         let total = cas.len().min(AVIS_IA_MAX);
+        // Un nouveau rapprochement repart sans arrêt demandé.
+        ARRET_IA.store(false, Ordering::SeqCst);
+        let mut traitees = 0;
         for (i, f) in cas.into_iter().take(AVIS_IA_MAX).enumerate() {
+            if arret_demande() {
+                avertissements.push(format!(
+                    "corrections de l'IA arrêtées à la demande, après {traitees} facture(s) sur {total}"
+                ));
+                break;
+            }
             progression(ProgressionVue { etape: "ia", fait: i, total });
+            traitees += 1;
             match avis(ia, &r.dossier(f)) {
                 Ok(a) => {
                     echecs_de_suite = 0;

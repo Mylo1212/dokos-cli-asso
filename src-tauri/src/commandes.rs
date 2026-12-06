@@ -619,6 +619,13 @@ pub async fn rapprocher_paiements(
     .await
 }
 
+/// Arrête les corrections de l'IA du rapprochement en cours. Le fichier reste
+/// préparé avec les corrections déjà faites.
+#[tauri::command]
+pub fn annuler_corrections_ia() {
+    services_rapprochement::arreter_corrections_ia();
+}
+
 /// Envoie l'avancement à l'interface. Un message perdu (fenêtre fermée…)
 /// n'interrompt jamais le traitement.
 fn signaler(canal: &Channel<ProgressionVue>) -> impl FnMut(ProgressionVue) + '_ {

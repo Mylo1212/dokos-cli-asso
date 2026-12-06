@@ -6,7 +6,19 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ## Non publié
 
+### Ajouté
+
+- **Arrêter les corrections de l'IA.** Pendant le rapprochement, le bouton
+  « Arrêter l'IA » arrête les corrections entre deux factures ; le fichier est
+  préparé avec celles déjà faites, et l'avertissement le signale.
+
 ### Corrigé
+
+- **Suivi de scolarité** : le montant noté règle d'abord la facture du parent
+  dont le reste dû lui est égal, avant un vieux reste (« DUCHIER 67 € » ne paie
+  plus 10 € d'adhésion et 57 € de novembre). Un virement que le suivi attribue
+  à un mois déjà réglé (paiement en retard, mois décalé) est proposé, à
+  vérifier, pour la facture ouverte de la famille du même montant.
 
 - **Rapprochement avec le suivi** : un virement dont la famille est reconnue
   ne règle plus la facture d'une autre famille (« MEYNIAL JULIE » n'est plus

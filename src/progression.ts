@@ -30,7 +30,10 @@ export function dureeLisible(secondes: number): string {
   return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
 }
 
-export function creerProgression(etapes: EtapeProgression[], options: { note?: string } = {}): Progression {
+export function creerProgression(
+  etapes: EtapeProgression[],
+  options: { note?: string; actions?: HTMLElement[] } = {},
+): Progression {
   const debut = Date.now();
   const elements = etapes.map((e) =>
     h(
@@ -52,6 +55,7 @@ export function creerProgression(etapes: EtapeProgression[], options: { note?: s
     piste,
     h("ol", { class: "progression-etapes" }, ...elements),
     options.note ? h("p", { class: "note sans-marge" }, options.note) : null,
+    options.actions?.length ? h("div", { class: "progression-actions" }, ...options.actions) : null,
   );
 
   function montrer(p: ProgressionVue) {
@@ -87,7 +91,7 @@ export function creerProgression(etapes: EtapeProgression[], options: { note?: s
 export function avecProgression<T>(
   zone: HTMLElement,
   etapes: EtapeProgression[],
-  options: { note?: string; delai?: number },
+  options: { note?: string; delai?: number; actions?: HTMLElement[] },
   appel: (canal: Channel<ProgressionVue>) => Promise<T>,
 ): Promise<T> {
   const p = creerProgression(etapes, options);

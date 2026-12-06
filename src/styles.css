@@ -3087,6 +3087,10 @@ table.recus td {
   }
 }
 
+.progression-actions {
+  margin-top: 10px;
+}
+
 .progression-etapes {
   display: grid;
   gap: 6px;

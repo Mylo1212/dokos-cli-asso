@@ -147,12 +147,21 @@ pub fn rapprocher(
             let s = &famille.montants[i];
             let libre = disponible(lien.mouvement) - utilise[lien.mouvement];
             let mut reste = if lien.approx { libre } else { s.montant.min(libre) };
-            // D'abord la facture du parent qui a payé, puis celle de l'autre parent s'il n'a rien payé.
-            let cibles = de_la_famille
+            // D'abord la facture du parent qui a payé, puis celle de l'autre parent s'il n'a rien payé ;
+            // dans chacune, celle dont le reste dû égale le montant noté passe avant un vieux reste.
+            let mut cibles: Vec<(bool, bool, usize)> = de_la_famille
                 .iter()
-                .filter(|&&fa| parent_de(fa) == Some(s.parent))
-                .chain(de_la_famille.iter().filter(|&&fa| parent_de(fa).is_some_and(|p| !payeurs.contains(&p))));
-            for &fa in cibles {
+                .filter_map(|&fa| {
+                    let autre = match parent_de(fa) {
+                        Some(p) if p == s.parent => false,
+                        Some(p) if !payeurs.contains(&p) => true,
+                        _ => return None,
+                    };
+                    Some((autre, (factures[fa].reste_du - s.montant).abs() > TOLERANCE, fa))
+                })
+                .collect();
+            cibles.sort_by_key(|&(autre, pas_egale, _)| (autre, pas_egale));
+            for fa in cibles.into_iter().map(|(_, _, fa)| fa) {
                 if propositions[fa].is_some() || reste <= TOLERANCE {
                     continue;
                 }
@@ -722,6 +731,20 @@ mod tests {
         let r = calculer(&mouvements, &[None, None], &factures, &familles, 11, "2026-11-18");
         assert_eq!(proposition(&r, &mouvements, 0), Some(("607".into(), 20.0)));
         assert_eq!(r.familiales[0], None, "rien à régler pour le virement de 292 €");
+    }
+
+    #[test]
+    fn montant_note_sur_la_facture_du_meme_montant() {
+        // Novembre 67 € noté pour Mme Duchier : il règle la facture de 67 €, pas l'ancien reste de 10 €.
+        let familles = [famille("Anna", &[("Céline", "DUCHIER")], &[(0, 11, 67.0, "2026-11-11")])];
+        let mouvements = [virement(573, "2026-11-11", "VIR MME DUCHIER CELINE", 67.0)];
+        let factures = [
+            facture_du("F-9", "Céline Duchier", 10.0, "2026-09-01"),
+            facture_du("F-11", "Céline Duchier", 67.0, "2026-11-01"),
+        ];
+        let r = calculer(&mouvements, &[None], &factures, &familles, 11, "2026-11-18");
+        assert_eq!(proposition(&r, &mouvements, 0), None);
+        assert_eq!(proposition(&r, &mouvements, 1), Some(("573".into(), 67.0)));
     }
 
     #[test]

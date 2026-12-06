@@ -432,7 +432,10 @@ Le rapprochement suit des **règles fixes**, sans IA :
 - avec le suivi : chaque virement est rattaché à une famille (nom d'un parent,
   libellés tronqués compris, ou prénom d'un enfant), puis aux montants notés
   dans le suivi à la même date (ou à quelques jours près) ; la facture réglée
-  est celle du parent concerné, pour le mois choisi. Un mois noté dont le
+  est celle du parent concerné, pour le mois choisi (celle dont le reste dû
+  égale le montant noté d'abord). Si le suivi attribue le virement à un mois
+  déjà réglé (mois décalé), la facture ouverte de la famille du même montant
+  est proposée, à vérifier. Un mois noté dont le
   virement est déjà enregistré dans Dokos est considéré comme expliqué ;
 - un virement de la famille que le suivi n'explique pas (le plus souvent parce
   qu'il est arrivé après la dernière date notée) peut venir de **l'un ou
@@ -487,7 +490,10 @@ connus) et dit quel virement règle la facture, et pour combien. Son avis
 **remplace la proposition** dans le fichier s'il passe des contrôles : la
 pièce existe, n'est pas déjà dans Dokos, est liée au client ou à sa famille,
 le montant ne dépasse ni le reste dû ni ce qui reste disponible sur la pièce.
-Sinon, il s'affiche à côté avec la raison du refus. Une IA lente ou en
+Sinon, il s'affiche à côté avec la raison du refus. Pendant ce traitement,
+le bouton **Arrêter l'IA** demande l'arrêt : les corrections déjà faites sont
+gardées, le fichier est préparé, et l'avertissement l'indique. L'arrêt prend
+effet après la réponse en cours (une réponse peut prendre quelques minutes). Une IA lente ou en
 erreur ne coûte que la facture en cours ; après deux échecs de suite, les
 corrections s'arrêtent, et l'avertissement figure aussi dans le fichier. Les lignes changées par
 l'IA sont en **violet** (onglets Données et Rapprochement, colonne « Origine »

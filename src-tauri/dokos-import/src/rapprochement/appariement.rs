@@ -970,6 +970,17 @@ impl<'a> Etat<'a> {
                 }
                 self.lignes[m].statut = if raisons.is_empty() { Statut::Sur } else { Statut::AVerifier };
                 self.lignes[m].raisons.extend(raisons);
+            } else if let Some(f) = self.facture_decalee(m, usage, r) {
+                // Le suivi le note pour un mois déjà réglé (décalage d'un paiement en retard) :
+                // la facture ouverte de la famille du même montant, à vérifier.
+                self.affecter(m, f, c.factures[f].reste_du);
+                self.lignes[m].statut = Statut::AVerifier;
+                let mois_notes: Vec<String> = usage.iter().map(|&(_, _, mo)| libelle_mois(mo)).collect();
+                self.lignes[m].raisons.push(format!(
+                    "{} : le suivi note ce virement pour {} ; proposé pour cette facture ouverte de même montant (mois décalé ?)",
+                    c.factures[f].id,
+                    mois_notes.join(", ")
+                ));
             } else if !usage.is_empty() {
                 self.reservees[m] = true;
                 if usage.iter().all(|u| u.2 != mois) {
@@ -989,6 +1000,23 @@ impl<'a> Etat<'a> {
                 self.lignes[m].raisons.push("aucune famille du suivi reconnue dans le libellé".to_owned());
             }
         }
+    }
+
+    /// Ligne que le suivi attribue à un mois sans facture ouverte (déjà réglé
+    /// dans Dokos, ou noté avec un mois de décalage) : la facture ouverte de la
+    /// même famille dont le reste dû égale ce qui reste disponible sur la ligne.
+    fn facture_decalee(&self, m: usize, usage: &[(usize, usize, u8)], r: &ResultatSuivi) -> Option<usize> {
+        let c = self.c;
+        let &(fi, _, _) = usage.first()?;
+        let disponible = c.mouvements[m].montant;
+        if disponible < TOLERANCE {
+            return None;
+        }
+        (0..c.factures.len()).find(|&f| {
+            !self.touchee[f]
+                && r.familles_factures.get(f).copied().flatten().is_some_and(|(g, _)| g == fi)
+                && (c.factures[f].reste_du - disponible).abs() < TOLERANCE
+        })
     }
 
     /// Virement de la famille réparti sur ses factures (règle 4 du suivi) :
@@ -1591,6 +1619,32 @@ mod tests {
         r.noter_avis(0, Some("591"), Some(138.0), "même prénom");
         assert!(!r.appliquer_avis(0));
         assert!(r.avis[0].as_ref().is_some_and(|a| a.refus.is_some()));
+    }
+
+    #[test]
+    fn suivi_decale_d_un_mois() {
+        // Le suivi note le virement du 16/11 pour octobre (septembre payé en retard) ; seule la
+        // facture de novembre, du même montant, est encore ouverte : proposée, à vérifier.
+        let suivi = Suivi {
+            familles: vec![Famille {
+                ligne: 2,
+                enfants: "Antïa".into(),
+                parents: vec![Parent { prenom: "Benoît".into(), nom: "CHAUVEL".into(), part: None }],
+                montants: vec![MontantSuivi { parent: 0, mois: 10, montant: 182.0, date: jour("2026-11-16") }],
+            }],
+            derniere_date: Some(jour("2026-11-18")),
+            ..Suivi::default()
+        };
+        let mouvements = vec![virement(179, "2026-11-16", "FRAIS DE SCOLARITE ANTIA", 182.0)];
+        let factures = vec![facture("CHA-11", "BENOIT CHAUVEL", 182.0)];
+        let r = Rapprochement::calculer(mouvements, factures, Some(suivi), Some(11));
+        assert_eq!(statuts(&r), [Statut::AVerifier]);
+        assert_eq!(factures_de(&r, 0), ["CHA-11"]);
+        assert!(
+            r.lignes[0].raisons.iter().any(|t| t.contains("le suivi note ce virement pour octobre")),
+            "{:?}",
+            r.lignes[0].raisons
+        );
     }
 
     fn deja(id: &str, date: &str, montant: f64, client: &str, reference: &str) -> PaiementExistant {

@@ -566,6 +566,8 @@ export const api = {
   modesDePaiement: () => invoke<string[]>("modes_de_paiement"),
   rapprocherPaiements: (demande: DemandeRapprochement, aujourdhui: string, progression: Channel<ProgressionVue>) =>
     invoke<ResultatRapprochement>("rapprocher_paiements", { demande, aujourdhui, progression }),
+  /** Arrête les corrections de l'IA en cours, entre deux factures. */
+  annulerCorrectionsIa: () => invoke<void>("annuler_corrections_ia"),
   analyserImport: (casNom: string, chemin: string, choix: ChoixImport[], progression: Channel<ProgressionVue>) =>
     invoke<AnalyseVue>("analyser_import", { casNom, chemin, choix, progression }),
   creerImport: (

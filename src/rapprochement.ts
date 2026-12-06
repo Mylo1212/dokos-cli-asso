@@ -163,8 +163,15 @@ export function creerRapprochement(): HTMLElement {
     const note = avecIa
       ? "L'IA peut prendre quelques minutes : vous pouvez continuer dans les autres onglets."
       : undefined;
+    // Arrêt des corrections de l'IA : le fichier est préparé avec celles déjà faites.
+    const arreter = bouton("Arrêter l'IA", "discret", async () => {
+      arreter.disabled = true;
+      arreter.textContent = "Arrêt après la réponse en cours…";
+      await api.annulerCorrectionsIa();
+    });
+    const actions = avecIa ? [arreter] : [];
     const r = await occupe([preparer], zone, () =>
-      avecProgression(zone, etapes, { note }, (canal) =>
+      avecProgression(zone, etapes, { note, actions }, (canal) =>
         api.rapprocherPaiements(
           {
             releve: cheminReleve,

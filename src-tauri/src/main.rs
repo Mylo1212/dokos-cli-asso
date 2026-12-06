@@ -71,6 +71,7 @@ fn main() {
             commandes::choisir_releve,
             commandes::modes_de_paiement,
             commandes::rapprocher_paiements,
+            commandes::annuler_corrections_ia,
             commandes::etat_ia,
             commandes::enregistrer_ia,
             commandes::tester_ia,
