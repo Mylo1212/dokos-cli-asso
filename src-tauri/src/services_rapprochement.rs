@@ -132,16 +132,14 @@ pub fn rapprocher<D: Transport, I: Transport>(
         let total = cas.len().min(AVIS_IA_MAX);
         // Un nouveau rapprochement repart sans arrêt demandé.
         ARRET_IA.store(false, Ordering::SeqCst);
-        let mut traitees = 0;
         for (i, f) in cas.into_iter().take(AVIS_IA_MAX).enumerate() {
             if arret_demande() {
                 avertissements.push(format!(
-                    "corrections de l'IA arrêtées à la demande, après {traitees} facture(s) sur {total}"
+                    "corrections de l'IA arrêtées à la demande, après {i} facture(s) sur {total}"
                 ));
                 break;
             }
             progression(ProgressionVue { etape: "ia", fait: i, total });
-            traitees += 1;
             match avis(ia, &r.dossier(f)) {
                 Ok(a) => {
                     echecs_de_suite = 0;
