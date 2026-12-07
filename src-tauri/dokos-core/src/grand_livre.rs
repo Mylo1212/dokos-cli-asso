@@ -18,9 +18,9 @@
 //! | AUXILIAIRE | [`AUXILIAIRE_CLIENTS`] sur tout compte dont le numéro commence par [`COMPTE_CLIENTS`] |
 //! | DEBIT, CREDIT | montants (0 si vide) |
 //! | LIBELLE | tiers |
-//! | REFINTERNE | numéro de la pièce ; journal de banque ou de caisse : facture(s) réglée(s) |
+//! | REFINTERNE | numéro de la pièce ; journal de banque (BQ) : facture(s) réglée(s) |
 //!
-//! Dans un journal de banque ou de caisse ([`TYPES_REGLEMENTS`]), REFINTERNE
+//! Dans le journal de banque ([`est_journal_de_banque`]), et lui seul, REFINTERNE
 //! porte le numéro de la ou des factures (de vente ou d'achat) que la pièce
 //! règle, plutôt que celui du paiement : la ligne de tiers liée à une facture
 //! porte cette facture, les autres lignes (banque…) toutes les factures de la
@@ -101,8 +101,10 @@ pub const COMPTE_CLIENTS: &str = "411";
 pub const AUXILIAIRE_CLIENTS: &str = "ERP";
 /// Types de compte dont les valeurs sont présentées nettes (un seul côté par écriture).
 const TYPES_DE_TIERS: &[&str] = &["Receivable", "Payable"];
-/// Types de journal dont REFINTERNE porte les factures réglées : banque et caisse.
-pub const TYPES_REGLEMENTS: &[&str] = &["Bank", "Cash"];
+/// Code du journal de banque, dont REFINTERNE porte les factures réglées.
+pub const CODE_JOURNAL_BANQUE: &str = "BQ";
+/// Type Dokos d'un journal de banque, dont REFINTERNE porte les factures réglées.
+pub const TYPE_JOURNAL_BANQUE: &str = "Bank";
 /// Pièces liées à des factures : la facture réglée est dans `against_voucher`.
 const TYPES_PIECES_REGLEMENTS: &[&str] = &["Payment Entry", "Journal Entry"];
 /// Documents reportés dans REFINTERNE quand une pièce les règle.
@@ -123,6 +125,12 @@ pub struct Journal {
     /// `Sales`, `Purchase`, `Cash`, `Bank`, `Opening` ou `Miscellaneous`.
     #[serde(rename = "type", default, deserialize_with = "texte_ou_vide")]
     pub type_journal: String,
+}
+
+/// Journal de banque : code [`CODE_JOURNAL_BANQUE`] (casse ignorée) ou type
+/// [`TYPE_JOURNAL_BANQUE`]. Seul journal dont REFINTERNE porte les factures réglées.
+pub fn est_journal_de_banque(journal: &Journal) -> bool {
+    journal.journal_code.trim().eq_ignore_ascii_case(CODE_JOURNAL_BANQUE) || journal.type_journal == TYPE_JOURNAL_BANQUE
 }
 
 /// Journaux comptables actifs, par code.
@@ -207,8 +215,8 @@ fn factures_par_piece(liens: impl IntoIterator<Item = LienFacture>) -> FacturesP
     par_piece
 }
 
-/// REFINTERNE d'une ligne : sans `factures` (journal qui n'est ni de banque ni
-/// de caisse), le numéro de la pièce ; sinon la facture réglée par la ligne,
+/// REFINTERNE d'une ligne : sans `factures` (autre journal que celui de
+/// banque), le numéro de la pièce ; sinon la facture réglée par la ligne,
 /// à défaut toutes celles de la pièce, à défaut le numéro de la pièce.
 fn reference(ecriture: &Ecriture, factures: Option<&FacturesParPiece>) -> String {
     let Some(factures) = factures else { return ecriture.voucher_no.clone() };
@@ -283,8 +291,8 @@ fn montants(ecriture: &Ecriture, compte_de_tiers: bool) -> (f64, f64) {
 
 /// Met les écritures au format du fichier. `comptes` : plan comptable lu dans
 /// Dokos (pour les types de compte et, à défaut de chiffres dans le nom du
-/// compte, son numéro). `factures` : factures réglées par pièce, pour un
-/// journal de banque ou de caisse (voir [`reference`]).
+/// compte, son numéro). `factures` : factures réglées par pièce, pour le
+/// journal de banque seulement (voir [`reference`]).
 fn transformer(ecritures: &[Ecriture], comptes: &[Compte], factures: Option<&FacturesParPiece>) -> GrandLivre {
     let par_nom: BTreeMap<&str, &Compte> = comptes.iter().map(|c| (c.id.as_str(), c)).collect();
     let mut lignes = Vec::with_capacity(ecritures.len());
@@ -340,7 +348,7 @@ pub fn lire_grand_livre<T: Transport>(
         return Err(ErreurExport::Filtre(format!("période inversée : du {du} au {au}")));
     }
     let fiche: Journal = dokos.lire(DOCTYPE_JOURNAL, journal)?;
-    let reglements = TYPES_REGLEMENTS.contains(&fiche.type_journal.as_str());
+    let reglements = est_journal_de_banque(&fiche);
     let comptes: Vec<Compte> = dokos.lister_tout(
         DOCTYPE_COMPTE,
         &Liste::new(&["name", "account_number", "account_type"]).ordre("name asc"),
@@ -456,7 +464,7 @@ mod tests {
     #[test]
     fn lecture_d_un_journal_de_banque() {
         let faux = FauxTransport::new();
-        faux.repondre_json(200, &json!({"data": {"name": "BNQ - SLA", "journal_code": "BNQ", "type": "Bank"}}));
+        faux.repondre_json(200, &json!({"data": {"name": "BQ - SLA", "journal_code": "BQ", "type": "Bank"}}));
         faux.repondre_json(200, &json!({"data": []}));
         faux.repondre_json(
             200,
@@ -471,12 +479,12 @@ mod tests {
                 {"voucher_no": "ACC-PAY-1", "against_voucher_type": "Sales Invoice", "against_voucher": "F-2"},
             ]}),
         );
-        let gl = lire_grand_livre(&Dokos::new(&faux), "BNQ - SLA", jour("2026-10-01"), jour("2026-10-31"))
+        let gl = lire_grand_livre(&Dokos::new(&faux), "BQ - SLA", jour("2026-10-01"), jour("2026-10-31"))
             .expect("grand livre");
         assert_eq!(gl.lignes[0].reference, "F-1, F-2");
 
         let requetes = faux.requetes();
-        assert_eq!(requetes[0].chemin, "/api/resource/Accounting%20Journal/BNQ%20-%20SLA");
+        assert_eq!(requetes[0].chemin, "/api/resource/Accounting%20Journal/BQ%20-%20SLA");
         assert_eq!(requetes[3].chemin, "/api/resource/GL%20Entry");
         let filtres = requetes[3].parametre("filters").unwrap_or_default().to_owned();
         for attendu in [
@@ -519,6 +527,22 @@ mod tests {
         assert_eq!(gl.lignes[2].general, 44_571_100, "code tel quel, comptes inconnus du plan compris");
         assert_eq!((gl.total_debit, gl.total_credit), (120.0, 120.0));
         assert!(gl.ecartees.is_empty());
+    }
+
+    #[test]
+    fn journal_de_banque() {
+        let j = |code: &str, type_journal: &str| Journal {
+            id: format!("{code} - SLA"),
+            journal_code: code.into(),
+            journal_name: String::new(),
+            type_journal: type_journal.into(),
+        };
+        assert!(est_journal_de_banque(&j("BQ", "Miscellaneous")), "code BQ, quel que soit le type");
+        assert!(est_journal_de_banque(&j(" bq ", "")));
+        assert!(est_journal_de_banque(&j("BNQ", "Bank")), "type Banque");
+        assert!(!est_journal_de_banque(&j("CAI", "Cash")), "caisse : pièce inchangée");
+        assert!(!est_journal_de_banque(&j("VEN", "Sales")));
+        assert!(!est_journal_de_banque(&j("OD", "Miscellaneous")));
     }
 
     #[test]

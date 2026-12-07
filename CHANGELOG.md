@@ -8,8 +8,8 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ### Ajouté
 
-- **Grand livre de banque ou de caisse : factures dans REFINTERNE.** La
-  colonne REFINTERNE porte le numéro de la ou des factures réglées par le
+- **Grand livre de banque (BQ) : factures dans REFINTERNE.** Pour le journal
+  de banque (code BQ, ou de type Banque) seulement, la colonne REFINTERNE porte le numéro de la ou des factures réglées par le
   paiement (la ligne de tiers, sa facture ; la ligne de banque, toutes celles
   du paiement, séparées par une virgule) au lieu du numéro du paiement. Un
   paiement lié à aucune facture garde son numéro.
