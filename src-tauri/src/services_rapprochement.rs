@@ -134,9 +134,8 @@ pub fn rapprocher<D: Transport, I: Transport>(
         ARRET_IA.store(false, Ordering::SeqCst);
         for (i, f) in cas.into_iter().take(AVIS_IA_MAX).enumerate() {
             if arret_demande() {
-                avertissements.push(format!(
-                    "corrections de l'IA arrêtées à la demande, après {i} facture(s) sur {total}"
-                ));
+                avertissements
+                    .push(format!("corrections de l'IA arrêtées à la demande, après {i} facture(s) sur {total}"));
                 break;
             }
             progression(ProgressionVue { etape: "ia", fait: i, total });
