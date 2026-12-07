@@ -290,7 +290,7 @@ fn repartition_exacte(
             meilleures.push((cle, choix.iter().map(|&i| candidates[i]).collect()));
         }
     }
-    meilleures.sort_by(|a, b| b.0.cmp(&a.0));
+    meilleures.sort_by_key(|a| std::cmp::Reverse(a.0));
     let (cle, choix) = meilleures.first()?.clone();
     let clients = |v: &[usize]| -> BTreeSet<String> { v.iter().map(|&fa| factures[fa].client.clone()).collect() };
     let ambigue =
