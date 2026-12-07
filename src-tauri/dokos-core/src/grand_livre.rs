@@ -18,7 +18,14 @@
 //! | AUXILIAIRE | [`AUXILIAIRE_CLIENTS`] sur tout compte dont le numéro commence par [`COMPTE_CLIENTS`] |
 //! | DEBIT, CREDIT | montants (0 si vide) |
 //! | LIBELLE | tiers |
-//! | REFINTERNE | numéro de la pièce (document de référence) |
+//! | REFINTERNE | numéro de la pièce ; journal de banque ou de caisse : facture(s) réglée(s) |
+//!
+//! Dans un journal de banque ou de caisse ([`TYPES_REGLEMENTS`]), REFINTERNE
+//! porte le numéro de la ou des factures (de vente ou d'achat) que la pièce
+//! règle, plutôt que celui du paiement : la ligne de tiers liée à une facture
+//! porte cette facture, les autres lignes (banque…) toutes les factures de la
+//! pièce, séparées par [`SEPARATEUR_FACTURES`]. Une pièce liée à aucune
+//! facture (avance, frais bancaires) garde son propre numéro.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -94,6 +101,14 @@ pub const COMPTE_CLIENTS: &str = "411";
 pub const AUXILIAIRE_CLIENTS: &str = "ERP";
 /// Types de compte dont les valeurs sont présentées nettes (un seul côté par écriture).
 const TYPES_DE_TIERS: &[&str] = &["Receivable", "Payable"];
+/// Types de journal dont REFINTERNE porte les factures réglées : banque et caisse.
+pub const TYPES_REGLEMENTS: &[&str] = &["Bank", "Cash"];
+/// Pièces liées à des factures : la facture réglée est dans `against_voucher`.
+const TYPES_PIECES_REGLEMENTS: &[&str] = &["Payment Entry", "Journal Entry"];
+/// Documents reportés dans REFINTERNE quand une pièce les règle.
+const TYPES_FACTURES: &[&str] = &["Sales Invoice", "Purchase Invoice"];
+/// Entre deux numéros de facture d'une même pièce, dans REFINTERNE.
+pub const SEPARATEUR_FACTURES: &str = ", ";
 
 /// Journal comptable de Dokos.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -140,9 +155,71 @@ pub struct Ecriture {
     pub party: String,
     #[serde(default, deserialize_with = "texte_ou_vide")]
     pub voucher_no: String,
+    /// Type du document réglé par la ligne (`Sales Invoice`…), vide sinon.
+    #[serde(default, deserialize_with = "texte_ou_vide")]
+    pub against_voucher_type: String,
+    /// Document réglé par la ligne, vide sinon.
+    #[serde(default, deserialize_with = "texte_ou_vide")]
+    pub against_voucher: String,
 }
 
-const CHAMPS_ECRITURE: &[&str] = &["posting_date", "account", "debit", "credit", "party", "voucher_no"];
+/// Facture réglée par une ligne de la pièce `piece` : `document`, si c'est une
+/// facture et pas la pièce elle-même.
+fn facture_reglee<'a>(piece: &str, type_document: &str, document: &'a str) -> Option<&'a str> {
+    let document = document.trim();
+    (TYPES_FACTURES.contains(&type_document) && !document.is_empty() && document != piece).then_some(document)
+}
+
+impl Ecriture {
+    fn facture_reglee(&self) -> Option<&str> {
+        facture_reglee(&self.voucher_no, &self.against_voucher_type, &self.against_voucher)
+    }
+}
+
+const CHAMPS_ECRITURE: &[&str] =
+    &["posting_date", "account", "debit", "credit", "party", "voucher_no", "against_voucher_type", "against_voucher"];
+
+/// Lien entre une pièce et une facture qu'elle règle (ligne d'écriture lue pour ce seul lien).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct LienFacture {
+    #[serde(default, deserialize_with = "texte_ou_vide")]
+    voucher_no: String,
+    #[serde(default, deserialize_with = "texte_ou_vide")]
+    against_voucher_type: String,
+    #[serde(default, deserialize_with = "texte_ou_vide")]
+    against_voucher: String,
+}
+
+/// Factures réglées par chaque pièce, dans l'ordre de lecture, sans doublon.
+type FacturesParPiece = BTreeMap<String, Vec<String>>;
+
+fn factures_par_piece(liens: impl IntoIterator<Item = LienFacture>) -> FacturesParPiece {
+    let mut par_piece = FacturesParPiece::new();
+    for lien in liens {
+        let Some(facture) = facture_reglee(&lien.voucher_no, &lien.against_voucher_type, &lien.against_voucher) else {
+            continue;
+        };
+        let factures = par_piece.entry(lien.voucher_no.clone()).or_default();
+        if !factures.iter().any(|f| f == facture) {
+            factures.push(facture.to_owned());
+        }
+    }
+    par_piece
+}
+
+/// REFINTERNE d'une ligne : sans `factures` (journal qui n'est ni de banque ni
+/// de caisse), le numéro de la pièce ; sinon la facture réglée par la ligne,
+/// à défaut toutes celles de la pièce, à défaut le numéro de la pièce.
+fn reference(ecriture: &Ecriture, factures: Option<&FacturesParPiece>) -> String {
+    let Some(factures) = factures else { return ecriture.voucher_no.clone() };
+    if let Some(facture) = ecriture.facture_reglee() {
+        return facture.to_owned();
+    }
+    match factures.get(&ecriture.voucher_no) {
+        Some(liste) if !liste.is_empty() => liste.join(SEPARATEUR_FACTURES),
+        _ => ecriture.voucher_no.clone(),
+    }
+}
 
 /// Compte du plan comptable : numéro et type, pour les valeurs nettes.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -206,8 +283,9 @@ fn montants(ecriture: &Ecriture, compte_de_tiers: bool) -> (f64, f64) {
 
 /// Met les écritures au format du fichier. `comptes` : plan comptable lu dans
 /// Dokos (pour les types de compte et, à défaut de chiffres dans le nom du
-/// compte, son numéro).
-fn transformer(ecritures: &[Ecriture], comptes: &[Compte]) -> GrandLivre {
+/// compte, son numéro). `factures` : factures réglées par pièce, pour un
+/// journal de banque ou de caisse (voir [`reference`]).
+fn transformer(ecritures: &[Ecriture], comptes: &[Compte], factures: Option<&FacturesParPiece>) -> GrandLivre {
     let par_nom: BTreeMap<&str, &Compte> = comptes.iter().map(|c| (c.id.as_str(), c)).collect();
     let mut lignes = Vec::with_capacity(ecritures.len());
     let mut ecartees = BTreeSet::new();
@@ -234,7 +312,7 @@ fn transformer(ecritures: &[Ecriture], comptes: &[Compte]) -> GrandLivre {
             debit,
             credit,
             libelle: e.party.trim().to_owned(),
-            reference: e.voucher_no.clone(),
+            reference: reference(e, factures),
         });
     }
     GrandLivre {
@@ -261,6 +339,8 @@ pub fn lire_grand_livre<T: Transport>(
     if du > au {
         return Err(ErreurExport::Filtre(format!("période inversée : du {du} au {au}")));
     }
+    let fiche: Journal = dokos.lire(DOCTYPE_JOURNAL, journal)?;
+    let reglements = TYPES_REGLEMENTS.contains(&fiche.type_journal.as_str());
     let comptes: Vec<Compte> = dokos.lister_tout(
         DOCTYPE_COMPTE,
         &Liste::new(&["name", "account_number", "account_type"]).ordre("name asc"),
@@ -278,7 +358,27 @@ pub fn lire_grand_livre<T: Transport>(
     if ecritures.len() > ECRITURES_MAX {
         return Err(ErreurExport::Filtre(format!("plus de {ECRITURES_MAX} écritures sur cette période : réduisez-la")));
     }
-    Ok(transformer(&ecritures, &comptes))
+    let factures = if reglements { Some(lire_factures_reglees(dokos, du, au)?) } else { None };
+    Ok(transformer(&ecritures, &comptes, factures.as_ref()))
+}
+
+/// Factures réglées par les paiements et écritures de journal de la période,
+/// tous journaux confondus : la ligne de tiers qui porte le lien peut être
+/// rangée dans un autre journal que la ligne de banque.
+fn lire_factures_reglees<T: Transport>(dokos: &Dokos<T>, du: Date, au: Date) -> Result<FacturesParPiece, ErreurExport> {
+    let liste = Liste::new(&["voucher_no", "against_voucher_type", "against_voucher"])
+        .filtre(Filtre::entre("posting_date", du.to_string(), au.to_string()))
+        .filtre(Filtre::egal("is_cancelled", 0))
+        .filtre(Filtre::parmi("voucher_type", TYPES_PIECES_REGLEMENTS))
+        .filtre(Filtre::parmi("against_voucher_type", TYPES_FACTURES))
+        .ordre("voucher_no asc, creation asc, name asc");
+    let liens: Vec<LienFacture> = dokos.lister_tout(DOCTYPE_ECRITURE, &liste, ECRITURES_MAX + 1)?;
+    if liens.len() > ECRITURES_MAX {
+        return Err(ErreurExport::Filtre(format!(
+            "plus de {ECRITURES_MAX} règlements sur cette période : réduisez-la"
+        )));
+    }
+    Ok(factures_par_piece(liens))
 }
 
 #[cfg(test)]
@@ -304,7 +404,90 @@ mod tests {
             credit,
             party: tiers.into(),
             voucher_no: piece.into(),
+            against_voucher_type: String::new(),
+            against_voucher: String::new(),
         }
+    }
+
+    fn reglant(mut e: Ecriture, type_document: &str, document: &str) -> Ecriture {
+        e.against_voucher_type = type_document.into();
+        e.against_voucher = document.into();
+        e
+    }
+
+    fn lien(piece: &str, type_document: &str, document: &str) -> LienFacture {
+        LienFacture {
+            voucher_no: piece.into(),
+            against_voucher_type: type_document.into(),
+            against_voucher: document.into(),
+        }
+    }
+
+    #[test]
+    fn refinterne_des_reglements_avec_les_factures() {
+        let factures = factures_par_piece([
+            lien("ACC-PAY-1", "Sales Invoice", "F-1"),
+            lien("ACC-PAY-1", "Sales Invoice", "F-2"),
+            lien("ACC-PAY-1", "Sales Invoice", "F-1"),
+            lien("ACC-PAY-2", "Purchase Invoice", "FA-9"),
+            lien("ACC-PAY-3", "Sales Order", "CMD-1"),
+            lien("ACC-JV-1", "Sales Invoice", "ACC-JV-1"),
+        ]);
+        let ecritures = [
+            ecriture("2026-10-05", "51200000 - Banque - SLA", 150.0, 0.0, "", "ACC-PAY-1"),
+            reglant(
+                ecriture("2026-10-05", "411 - Clients - SLA", 0.0, 100.0, "A", "ACC-PAY-1"),
+                "Sales Invoice",
+                "F-1",
+            ),
+            reglant(ecriture("2026-10-05", "411 - Clients - SLA", 0.0, 50.0, "A", "ACC-PAY-1"), "Sales Invoice", "F-2"),
+            ecriture("2026-10-06", "51200000 - Banque - SLA", 0.0, 80.0, "", "ACC-PAY-2"),
+            ecriture("2026-10-07", "51200000 - Banque - SLA", 30.0, 0.0, "", "ACC-PAY-3"),
+            ecriture("2026-10-08", "62700000 - Frais bancaires - SLA", 2.0, 0.0, "", "ACC-JV-1"),
+        ];
+        let gl = transformer(&ecritures, &[], Some(&factures));
+        let references: Vec<&str> = gl.lignes.iter().map(|l| l.reference.as_str()).collect();
+        assert_eq!(references, ["F-1, F-2", "F-1", "F-2", "FA-9", "ACC-PAY-3", "ACC-JV-1"]);
+
+        let hors_banque = transformer(&ecritures, &[], None);
+        assert_eq!(hors_banque.lignes[1].reference, "ACC-PAY-1", "autres journaux : numéro de la pièce");
+    }
+
+    #[test]
+    fn lecture_d_un_journal_de_banque() {
+        let faux = FauxTransport::new();
+        faux.repondre_json(200, &json!({"data": {"name": "BNQ - SLA", "journal_code": "BNQ", "type": "Bank"}}));
+        faux.repondre_json(200, &json!({"data": []}));
+        faux.repondre_json(
+            200,
+            &json!({"data": [{"posting_date": "2026-10-05", "account": "51200000 - Banque - SLA", "debit": 150.0,
+                              "credit": 0.0, "party": null, "voucher_no": "ACC-PAY-1",
+                              "against_voucher_type": null, "against_voucher": null}]}),
+        );
+        faux.repondre_json(
+            200,
+            &json!({"data": [
+                {"voucher_no": "ACC-PAY-1", "against_voucher_type": "Sales Invoice", "against_voucher": "F-1"},
+                {"voucher_no": "ACC-PAY-1", "against_voucher_type": "Sales Invoice", "against_voucher": "F-2"},
+            ]}),
+        );
+        let gl = lire_grand_livre(&Dokos::new(&faux), "BNQ - SLA", jour("2026-10-01"), jour("2026-10-31"))
+            .expect("grand livre");
+        assert_eq!(gl.lignes[0].reference, "F-1, F-2");
+
+        let requetes = faux.requetes();
+        assert_eq!(requetes[0].chemin, "/api/resource/Accounting%20Journal/BNQ%20-%20SLA");
+        assert_eq!(requetes[3].chemin, "/api/resource/GL%20Entry");
+        let filtres = requetes[3].parametre("filters").unwrap_or_default().to_owned();
+        for attendu in [
+            r#"["posting_date","between",["2026-10-01","2026-10-31"]]"#,
+            r#"["is_cancelled","=",0]"#,
+            r#"["voucher_type","in",["Payment Entry","Journal Entry"]]"#,
+            r#"["against_voucher_type","in",["Sales Invoice","Purchase Invoice"]]"#,
+        ] {
+            assert!(filtres.contains(attendu), "{attendu} absent de {filtres}");
+        }
+        assert!(!filtres.contains("accounting_journal"), "tous journaux confondus : {filtres}");
     }
 
     #[test]
@@ -325,7 +508,7 @@ mod tests {
             ecriture("2026-10-31", "706 - Ventes - SLA", 0.0, 100.0, "", "ACC-SINV-1"),
             ecriture("2026-10-31", "44571100 - TVA collectée - SLA", 0.0, 20.0, "", "ACC-SINV-1"),
         ];
-        let gl = transformer(&ecritures, &comptes);
+        let gl = transformer(&ecritures, &comptes, None);
         assert_eq!(gl.lignes.len(), 3);
         let clients = &gl.lignes[0];
         assert_eq!((clients.general, clients.auxiliaire), (411, "ERP"));
@@ -357,7 +540,7 @@ mod tests {
             ecriture("2026-10-01", "41 - Tiers - SLA", 0.0, 1.0, "", "P"),
             ecriture("2026-10-01", "51132000 - Banque - SLA", 0.0, 1.0, "", "P"),
         ];
-        let gl = transformer(&ecritures, &[]);
+        let gl = transformer(&ecritures, &[], None);
         let auxiliaires: Vec<&str> = gl.lignes.iter().map(|l| l.auxiliaire).collect();
         assert_eq!(auxiliaires, ["ERP", "ERP", "ERP", "", "", ""]);
     }
@@ -373,7 +556,7 @@ mod tests {
             ecriture("2026-10-01", "411 - Clients - SLA", 10.0, 30.0, "A", "P2"),
             ecriture("2026-10-01", "658 - Charges - SLA", 10.0, 3.0, "", "P3"),
         ];
-        let gl = transformer(&ecritures, &comptes);
+        let gl = transformer(&ecritures, &comptes, None);
         assert_eq!((gl.lignes[0].debit, gl.lignes[0].credit), (100.0, 0.0));
         assert_eq!((gl.lignes[1].debit, gl.lignes[1].credit), (0.0, 20.0));
         assert_eq!((gl.lignes[2].debit, gl.lignes[2].credit), (10.0, 3.0), "hors tiers : valeurs brutes");
@@ -382,7 +565,7 @@ mod tests {
     #[test]
     fn numero_du_plan_comptable_a_defaut_de_chiffres_dans_le_nom() {
         let comptes = [compte("Clients", "411", "Receivable")];
-        let gl = transformer(&[ecriture("2026-10-01", "Clients", 5.0, 0.0, "", "P")], &comptes);
+        let gl = transformer(&[ecriture("2026-10-01", "Clients", 5.0, 0.0, "", "P")], &comptes, None);
         assert_eq!((gl.lignes[0].general, gl.lignes[0].auxiliaire), (411, "ERP"));
     }
 
@@ -394,7 +577,7 @@ mod tests {
             ecriture("hier", "706 - Ventes - SLA", 0.0, 1.0, "", "P2"),
             ecriture("2026-10-01", "706 - Ventes - SLA", 0.0, 1.0, "", "P3"),
         ];
-        let gl = transformer(&ecritures, &[]);
+        let gl = transformer(&ecritures, &[], None);
         assert_eq!(gl.lignes.len(), 1);
         assert_eq!(gl.ecartees.len(), 2, "une phrase par cas, sans doublon : {:?}", gl.ecartees);
         assert!(gl.ecartees.iter().any(|e| e.contains("Sans numéro")));
@@ -404,6 +587,7 @@ mod tests {
     #[test]
     fn lecture_avec_filtres_de_dokos() {
         let faux = FauxTransport::new();
+        faux.repondre_json(200, &json!({"data": {"name": "VEN - SLA", "journal_code": "VEN", "type": "Sales"}}));
         faux.repondre_json(
             200,
             &json!({"data": [{"name": "411 - Clients - SLA", "account_number": "411", "account_type": "Receivable"}]}),
@@ -421,9 +605,11 @@ mod tests {
         assert_eq!((gl.lignes[0].debit, gl.lignes[0].credit), (120.0, 0.0), "crédit nul lu comme zéro");
 
         let requetes = faux.requetes();
-        assert_eq!(requetes[0].chemin, "/api/resource/Account");
-        assert_eq!(requetes[1].chemin, "/api/resource/GL%20Entry");
-        let filtres = requetes[1].parametre("filters").unwrap_or_default().to_owned();
+        assert_eq!(requetes.len(), 3, "journal des ventes : pas de lecture des factures réglées");
+        assert_eq!(requetes[0].chemin, "/api/resource/Accounting%20Journal/VEN%20-%20SLA");
+        assert_eq!(requetes[1].chemin, "/api/resource/Account");
+        assert_eq!(requetes[2].chemin, "/api/resource/GL%20Entry");
+        let filtres = requetes[2].parametre("filters").unwrap_or_default().to_owned();
         for attendu in [
             r#"["accounting_journal","=","VEN - SLA"]"#,
             r#"["posting_date","between",["2026-10-01","2026-10-31"]]"#,
@@ -432,7 +618,7 @@ mod tests {
         ] {
             assert!(filtres.contains(attendu), "{attendu} absent de {filtres}");
         }
-        assert_eq!(requetes[1].parametre("order_by"), Some("posting_date asc, voucher_no asc, creation asc, name asc"));
+        assert_eq!(requetes[2].parametre("order_by"), Some("posting_date asc, voucher_no asc, creation asc, name asc"));
         assert!(requetes.iter().all(|r| r.methode == crate::transport::Methode::Get));
     }
 

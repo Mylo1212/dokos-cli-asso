@@ -432,7 +432,10 @@ function details(): HTMLElement {
         ["AUXILIAIRE", "ERP sur tout compte 411… (411, 4110, 41100000…), vide ailleurs"],
         ["DEBIT, CREDIT", "montants ; comptes de tiers en valeurs nettes"],
         ["LIBELLE", "le tiers (client, fournisseur)"],
-        ["REFINTERNE", "le numéro de la pièce dans Dokos"],
+        [
+          "REFINTERNE",
+          "le numéro de la pièce dans Dokos ; journal de banque ou de caisse : la ou les factures réglées",
+        ],
       ],
     ),
     h(

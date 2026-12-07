@@ -229,6 +229,7 @@ mod tests {
         );
 
         let dossier = dossier_test("grand-livre");
+        dokos.repondre_json(200, &json!({"data": {"name": "VEN - SLA", "journal_code": "VEN", "type": "Sales"}}));
         dokos.repondre_json(
             200,
             &json!({"data": [{"name": "411 - Clients - SLA", "account_number": "411", "account_type": "Receivable"}]}),

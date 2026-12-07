@@ -8,6 +8,11 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ### Ajouté
 
+- **Grand livre de banque ou de caisse : factures dans REFINTERNE.** La
+  colonne REFINTERNE porte le numéro de la ou des factures réglées par le
+  paiement (la ligne de tiers, sa facture ; la ligne de banque, toutes celles
+  du paiement, séparées par une virgule) au lieu du numéro du paiement. Un
+  paiement lié à aucune facture garde son numéro.
 - **Arrêter les corrections de l'IA.** Pendant le rapprochement, le bouton
   « Arrêter l'IA » arrête les corrections entre deux factures ; le fichier est
   préparé avec celles déjà faites, et l'avertissement le signale.

@@ -238,7 +238,14 @@ feuille, une ligne par écriture, et les colonnes :
 | AUXILIAIRE | `ERP` sur tout compte clients (numéro commençant par 411 : 411, 4110, 41100000…), vide ailleurs |
 | DEBIT, CREDIT | montants (0 si vide) |
 | LIBELLE | tiers |
-| REFINTERNE | numéro de la pièce (document de référence) |
+| REFINTERNE | numéro de la pièce (document de référence) ; journal de banque ou de caisse : numéro de la ou des factures réglées |
+
+Dans un journal de banque ou de caisse, REFINTERNE porte le numéro de la
+facture réglée plutôt que celui du paiement : la ligne du compte client (ou
+fournisseur) porte la facture qu'elle solde, la ligne de banque toutes les
+factures du paiement, séparées par une virgule (`ACC-SINV-2026-00012,
+ACC-SINV-2026-00013`). Un paiement lié à aucune facture (avance, frais
+bancaires) garde son propre numéro.
 
 Les écritures annulées et les à-nouveaux sont exclus, et les comptes de tiers
 (clients, fournisseurs) sont en valeurs nettes, comme dans le rapport réglé de
@@ -330,7 +337,8 @@ Points à retenir : un export par journal et par période ; une période n'est
 importée qu'une fois dans Cegid Loop (sinon, écritures en double) ; ordre
 d'import conseillé : clients et articles, puis factures, puis paiements une fois
 les factures validées ; le compte 411 arrive avec l'auxiliaire `ERP`, le tiers
-dans LIBELLE et la pièce dans REFINTERNE. L'appli ne se connecte pas à Cegid
+dans LIBELLE et la pièce dans REFINTERNE (pour les paiements, la ou les
+factures réglées). L'appli ne se connecte pas à Cegid
 Loop : elle n'y lit et n'y écrit rien, le fichier du grand livre fait le lien.
 Le format d'import de Cegid Loop qui reprend ces colonnes se met en place une
 fois, avec votre comptable.
