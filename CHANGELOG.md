@@ -19,6 +19,13 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ### Corrigé
 
+- **Rapprochement, deux virements et deux factures du même montant** : chaque
+  virement va à la facture la plus proche en date (l'écart total le plus
+  petit), au lieu de la facture du mois du virement. Le virement du 3 novembre
+  règle la facture du 31 octobre, celui du 2 décembre celle du 30 novembre.
+  Seulement entre virements qui peuvent régler l'une et l'autre facture (même
+  client, nom aussi bien reconnu) ; le suivi de scolarité n'est pas concerné.
+
 - **Suivi de scolarité** : le montant noté règle d'abord la facture du parent
   dont le reste dû lui est égal, avant un vieux reste (« DUCHIER 67 € » ne paie
   plus 10 € d'adhésion et 57 € de novembre). Un virement que le suivi attribue
