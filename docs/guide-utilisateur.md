@@ -463,6 +463,10 @@ Le rapprochement suit des **règles fixes**, sans IA :
   prénom commun ;
 - sans suivi, ou pour ce que le suivi n'explique pas : nom du client dans le
   libellé et montant égal au reste dû (ou somme exacte de plusieurs factures).
+  Quand **deux virements et deux factures ont le même montant** (deux mois
+  d'un même client), chaque virement va à la facture **la plus proche en
+  date** : celle d'octobre pour le virement du 3 novembre, celle de novembre
+  pour celui du 2 décembre, même si le premier est du mois de novembre.
   Un **payeur connu** compte comme le nom : quand le libellé (« FRAIS DE
   SCOLARITE ANTIA ») a déjà réglé ce client dans Dokos, le rapprochement est
   sûr à partir de deux fois, à vérifier après une seule. Un seul mot du nom ne

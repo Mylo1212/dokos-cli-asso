@@ -4,7 +4,9 @@
 //! passent d'abord. Ensuite (ou seul, sans suivi), un moteur par nom et
 //! montant, chaque virement et chaque facture ne servant qu'une fois :
 //! 1. nom retrouvé et montant égal au reste dû, en préférant le virement du
-//!    mois de la facture, puis le plus proche ;
+//!    mois de la facture, puis le plus proche ; deux virements et deux
+//!    factures du même montant vont chacun à la facture la plus proche en
+//!    date (l'écart total le plus petit l'emporte sur le mois) ;
 //! 2. un virement pour deux ou trois factures dont la somme est exacte ;
 //! 3. nom retrouvé, montant différent : affecté au plus le reste dû ;
 //! 4. montant exact sans nom, seul candidat du mois des deux côtés.
@@ -1089,13 +1091,59 @@ impl<'a> Etat<'a> {
             }
         }
         candidats.sort_by_key(|a| Reverse(a.0));
+        let mut pris_m = vec![false; c.mouvements.len()];
+        let mut pris_f = vec![false; c.factures.len()];
+        let mut paires = Vec::new();
         for (_, m, f) in candidats {
-            if !self.libre(m) || self.touchee[f] {
+            if pris_m[m] || pris_f[f] {
                 continue;
             }
+            pris_m[m] = true;
+            pris_f[f] = true;
+            paires.push((m, f));
+        }
+        self.plus_proches_en_date(&mut paires);
+        for (m, f) in paires {
             self.affecter(m, f, c.factures[f].reste_du);
             self.marquer(m, c.meme_mois(m, f), c.raisons(m, f));
             self.exacts.push((m, f));
+        }
+    }
+
+    /// Deux virements et deux factures du même montant : chaque virement va
+    /// à la facture la plus proche en date. Deux paires sont échangées si
+    /// l'écart total en jours diminue, que chaque virement peut régler
+    /// l'autre facture (même montant, nom au moins aussi bien reconnu,
+    /// famille compatible) et que les deux factures sont datées.
+    fn plus_proches_en_date(&self, paires: &mut [(usize, usize)]) {
+        let c = self.c;
+        let niveau = |m: usize, f: usize| c.nom(m, f).min(2);
+        let echangeable = |(m1, f1): (usize, usize), (m2, f2): (usize, usize)| {
+            c.factures[f1].date.is_some()
+                && c.factures[f2].date.is_some()
+                && c.egaux(m1, f2)
+                && c.egaux(m2, f1)
+                && self.compatible(m1, f2)
+                && self.compatible(m2, f1)
+                && niveau(m1, f2) > 0
+                && niveau(m2, f1) > 0
+                && niveau(m1, f2) >= niveau(m1, f1)
+                && niveau(m2, f1) >= niveau(m2, f2)
+                && c.ecart(m1, f2) + c.ecart(m2, f1) < c.ecart(m1, f1) + c.ecart(m2, f2)
+        };
+        // L'écart total diminue à chaque échange : la boucle s'arrête.
+        let n = paires.len();
+        let mut change = true;
+        while change {
+            change = false;
+            for (i, j) in (0..n).flat_map(|i| (i + 1..n).map(move |j| (i, j))) {
+                if echangeable(paires[i], paires[j]) {
+                    let (f_i, f_j) = (paires[i].1, paires[j].1);
+                    paires[i].1 = f_j;
+                    paires[j].1 = f_i;
+                    change = true;
+                }
+            }
         }
     }
 
@@ -1352,6 +1400,56 @@ mod tests {
         let b = r.bilan();
         assert_eq!((b.surs, b.non_rapproches, b.factures_reglees, b.montant_affecte), (2, 2, 2, 239.0));
         assert!(r.factures_a_verifier().is_empty());
+    }
+
+    fn facture_datee(id: &str, nom: &str, reste: f64, date: &str) -> FactureARapprocher {
+        FactureARapprocher { date: Some(jour(date)), ..facture(id, nom, reste) }
+    }
+
+    #[test]
+    fn deux_virements_deux_factures_du_meme_montant_au_plus_proche() {
+        // Le virement du 03/11 est du mois de la facture de novembre, mais à
+        // 3 jours de celle d'octobre : chacun va à la facture la plus proche.
+        let mouvements = vec![
+            virement(1, "2026-11-03", "VIR MME DUMAS CELINE", 67.0),
+            virement(2, "2026-12-02", "VIR MME DUMAS CELINE", 67.0),
+        ];
+        let factures = vec![
+            facture_datee("F-OCT", "Céline Dumas", 67.0, "2026-10-31"),
+            facture_datee("F-NOV", "Céline Dumas", 67.0, "2026-11-30"),
+        ];
+        let r = calculer(mouvements, factures);
+        assert_eq!(factures_de(&r, 0), ["F-OCT"]);
+        assert_eq!(factures_de(&r, 1), ["F-NOV"]);
+        assert_eq!(statuts(&r), [Statut::AVerifier, Statut::AVerifier], "virements hors du mois de leur facture");
+
+        // Factures du 1er, virements en fin de mois : l'écart total le plus
+        // petit garde l'ordre des dates.
+        let mouvements = vec![
+            virement(1, "2026-10-30", "VIR MME DUMAS CELINE", 67.0),
+            virement(2, "2026-11-30", "VIR MME DUMAS CELINE", 67.0),
+        ];
+        let factures = vec![
+            facture_datee("F-NOV", "Céline Dumas", 67.0, "2026-11-01"),
+            facture_datee("F-OCT", "Céline Dumas", 67.0, "2026-10-01"),
+        ];
+        let r = calculer(mouvements, factures);
+        assert_eq!((factures_de(&r, 0), factures_de(&r, 1)), (vec!["F-OCT"], vec!["F-NOV"]));
+        assert_eq!(statuts(&r), [Statut::Sur, Statut::Sur]);
+    }
+
+    #[test]
+    fn pas_d_echange_entre_deux_clients() {
+        let mouvements = vec![
+            virement(1, "2026-11-03", "VIR MME DUMAS CELINE", 67.0),
+            virement(2, "2026-12-02", "VIR M DURAND PAUL", 67.0),
+        ];
+        let factures = vec![
+            facture_datee("F-1", "Paul Durand", 67.0, "2026-10-31"),
+            facture_datee("F-2", "Céline Dumas", 67.0, "2026-11-30"),
+        ];
+        let r = calculer(mouvements, factures);
+        assert_eq!((factures_de(&r, 0), factures_de(&r, 1)), (vec!["F-2"], vec!["F-1"]));
     }
 
     #[test]
