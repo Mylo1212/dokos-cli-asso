@@ -745,6 +745,29 @@ label.case {
   margin-bottom: 16px;
 }
 
+/* Onglet Export : « Grand livre » à gauche, un trait, les listes à droite. */
+.choix-export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-bottom: 16px;
+}
+
+.choix-export .segments {
+  margin-bottom: 0;
+}
+
+.choix-export .segments:last-child {
+  margin-left: auto;
+}
+
+.separateur-export {
+  align-self: stretch;
+  width: 1px;
+  background: var(--bordure-forte);
+}
+
 .segments button {
   border: 0;
   background: none;

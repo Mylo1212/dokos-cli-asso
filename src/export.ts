@@ -34,6 +34,20 @@ export function initialiserExport(panneau: HTMLElement): void {
 
   const grandLivre = creerGrandLivre();
   const segments = h("div", { class: "segments", role: "group", "aria-label": "Liste à exporter" });
+  // « Grand livre » seul à gauche, séparé des listes, poussées à droite.
+  const boutonGrandLivre = h(
+    "button",
+    { type: "button", "aria-pressed": "false", "data-liste": GRAND_LIVRE },
+    "Grand livre",
+  );
+  boutonGrandLivre.addEventListener("click", () => montrerGrandLivre(true));
+  const choix = h(
+    "div",
+    { class: "choix-export" },
+    h("div", { class: "segments", role: "group", "aria-label": "Comptabilité" }, boutonGrandLivre),
+    h("span", { class: "separateur-export", "aria-hidden": "true" }),
+    segments,
+  );
   const choixClient = listeDeroulante<ClientVue>({
     placeholder: "Choisir un client…",
     lire: () => listes.clients(),
@@ -88,7 +102,7 @@ export function initialiserExport(panneau: HTMLElement): void {
     carteListe.hidden = visible;
     grandLivre.carte.hidden = !visible;
     if (visible) {
-      for (const b of segments.querySelectorAll<HTMLButtonElement>("button")) {
+      for (const b of choix.querySelectorAll<HTMLButtonElement>("button")) {
         b.setAttribute("aria-pressed", String(b.dataset.liste === GRAND_LIVRE));
       }
       grandLivre.afficher();
@@ -103,7 +117,7 @@ export function initialiserExport(panneau: HTMLElement): void {
       choixTerritoire.choisir(null);
     }
     liste = catalogue.find((l) => l.nom === nom) ?? null;
-    for (const b of segments.querySelectorAll<HTMLButtonElement>("button")) {
+    for (const b of choix.querySelectorAll<HTMLButtonElement>("button")) {
       b.setAttribute("aria-pressed", String(b.dataset.liste === nom));
     }
     adapter();
@@ -247,7 +261,7 @@ export function initialiserExport(panneau: HTMLElement): void {
       { class: "sous-titre" },
       "Clients, articles, devis, commandes, factures ou employés, et le grand livre d'un journal comptable, dans un fichier Excel lu dans Dokos sans rien y modifier.",
     ),
-    segments,
+    choix,
     carteListe,
     grandLivre.carte,
   );
@@ -269,9 +283,6 @@ export function initialiserExport(panneau: HTMLElement): void {
         b.addEventListener("click", () => choisirListe(l.nom));
         segments.append(b);
       }
-      const bouton = h("button", { type: "button", "aria-pressed": "false", "data-liste": GRAND_LIVRE }, "Grand livre");
-      bouton.addEventListener("click", () => montrerGrandLivre(true));
-      segments.append(bouton);
       // Ouvert depuis la palette avant la fin de la lecture : le grand livre reste affiché.
       if (grandLivre.carte.hidden) choisirListe(disponibles[0]?.nom ?? "");
       else montrerGrandLivre(true);
