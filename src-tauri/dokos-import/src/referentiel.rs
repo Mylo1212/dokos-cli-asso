@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use dokos_core::article::{lister_groupes, lister_unites};
+use dokos_core::article::{CompteDeProduits, lister_comptes_de_produits, lister_groupes, lister_unites};
 use dokos_core::client::Dokos;
 use dokos_core::clientele::{lister_groupes_clients, lister_territoires};
 use dokos_core::erreur::DokosError;
@@ -23,6 +23,7 @@ pub const LISTE_GROUPES_CLIENTS: &str = "Groupes de clients";
 pub const LISTE_TERRITOIRES: &str = "Territoires";
 pub const LISTE_FACTURES: &str = "Factures à régler";
 pub const LISTE_MODES_PAIEMENT: &str = "Modes de paiement";
+pub const LISTE_COMPTES_PRODUITS: &str = "Comptes de produits";
 
 /// Listes nommées de couples (valeur, libellé).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -30,6 +31,8 @@ pub struct Referentiel {
     listes: BTreeMap<String, Vec<(String, String)>>,
     /// Factures validées avec un solde, pour le cas « Paiements » : client, société et reste dû de chacune.
     pub factures_a_regler: Vec<FactureARegler>,
+    /// Comptes de produits et leur société, pour le cas « Articles ».
+    pub comptes_de_produits: Vec<CompteDeProduits>,
 }
 
 impl Referentiel {
@@ -70,6 +73,10 @@ impl Referentiel {
                 let groupes = lister_groupes(dokos)?.into_iter().filter(|g| g.is_group == 0).map(|g| g.id).collect();
                 referentiel.ajouter(LISTE_GROUPES_ARTICLES, simples(groupes));
                 referentiel.ajouter(LISTE_UNITES, simples(lister_unites(dokos)?));
+                let comptes = lister_comptes_de_produits(dokos)?;
+                referentiel
+                    .ajouter(LISTE_COMPTES_PRODUITS, comptes.iter().map(|c| (c.id.clone(), c.id.clone())).collect());
+                referentiel.comptes_de_produits = comptes;
             }
             Cas::Clients => {
                 referentiel.ajouter(LISTE_GROUPES_CLIENTS, simples(lister_groupes_clients(dokos)?));

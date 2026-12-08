@@ -22,6 +22,9 @@ use crate::types::{Article, CHAMPS_ARTICLE, DOCTYPE_ARTICLE, texte_ou_vide};
 pub const DOCTYPE_GROUPE: &str = "Item Group";
 pub const DOCTYPE_PRIX: &str = "Item Price";
 pub const DOCTYPE_UNITE: &str = "UOM";
+pub const DOCTYPE_COMPTE: &str = "Account";
+/// Comptes de produits lus au plus.
+pub const COMPTES_DE_PRODUITS_MAX: usize = 5_000;
 const DOCTYPE_REGLAGES_VENTE: &str = "Selling Settings";
 /// Nombre maximal de groupes lus (l'arbre complet).
 const GROUPES_MAX: u32 = 500;
@@ -285,6 +288,27 @@ pub fn lister_unites<T: Transport>(dokos: &Dokos<T>) -> Result<Vec<String>, Doko
     lister_noms(dokos, DOCTYPE_UNITE, vec![Filtre::egal("enabled", 1)], 500)
 }
 
+/// Compte de produits (classe 7) et la société à laquelle il appartient.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CompteDeProduits {
+    /// Identifiant Dokos, par exemple « 70680000 - H VENTE SEJOUR 10% - SLA ».
+    #[serde(rename = "name")]
+    pub id: String,
+    #[serde(rename = "company", default, deserialize_with = "texte_ou_vide")]
+    pub societe: String,
+}
+
+/// Comptes de produits utilisables (racine « Income », hors groupes et
+/// comptes désactivés), toutes sociétés, par ordre alphabétique.
+pub fn lister_comptes_de_produits<T: Transport>(dokos: &Dokos<T>) -> Result<Vec<CompteDeProduits>, DokosError> {
+    let liste = Liste::new(&["name", "company"])
+        .filtre(Filtre::egal("root_type", "Income"))
+        .filtre(Filtre::egal("is_group", 0))
+        .filtre(Filtre::egal("disabled", 0))
+        .ordre("name asc");
+    dokos.lister_tout(DOCTYPE_COMPTE, &liste, COMPTES_DE_PRODUITS_MAX)
+}
+
 // --- Écriture ---------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -322,6 +346,8 @@ pub struct NouvelArticle {
     vendable: bool,
     stocke: bool,
     description: Option<String>,
+    /// Compte de produits par défaut et sa société (paramètres par défaut de l'article).
+    compte_de_produits: Option<(String, String)>,
 }
 
 impl NouvelArticle {
@@ -348,7 +374,16 @@ impl NouvelArticle {
         if unite.is_empty() {
             return Err(ErreurArticle::UniteVide);
         }
-        Ok(Self { code, libelle, groupe, unite, vendable: true, stocke: false, description: None })
+        Ok(Self {
+            code,
+            libelle,
+            groupe,
+            unite,
+            vendable: true,
+            stocke: false,
+            description: None,
+            compte_de_produits: None,
+        })
     }
 
     pub fn vendable(mut self, oui: bool) -> Self {
@@ -364,6 +399,15 @@ impl NouvelArticle {
 
     pub fn avec_description(mut self, description: Option<&str>) -> Self {
         self.description = description.map(str::trim).filter(|d| !d.is_empty()).map(str::to_owned);
+        self
+    }
+
+    /// Compte de produits par défaut de l'article pour `societe` (ligne des
+    /// paramètres par défaut de l'article dans Dokos).
+    pub fn avec_compte_de_produits(mut self, compte: &str, societe: &str) -> Self {
+        let (compte, societe) = (compte.trim(), societe.trim());
+        self.compte_de_produits =
+            (!compte.is_empty() && !societe.is_empty()).then(|| (compte.to_owned(), societe.to_owned()));
         self
     }
 
@@ -393,6 +437,9 @@ impl NouvelArticle {
         });
         if let Some(description) = &self.description {
             corps["description"] = json!(description);
+        }
+        if let Some((compte, societe)) = &self.compte_de_produits {
+            corps["item_defaults"] = json!([{"company": societe, "income_account": compte}]);
         }
         corps
     }
@@ -642,11 +689,32 @@ mod tests {
         assert_eq!(corps["is_stock_item"], 0);
         assert_eq!(corps["is_sales_item"], 1);
         assert!(corps.get("description").is_none());
+        assert!(corps.get("item_defaults").is_none());
+        let avec_compte = article.clone().avec_compte_de_produits(" 70680000 - Séjours - SLA ", "Les Amanins").corps();
+        assert_eq!(
+            avec_compte["item_defaults"],
+            json!([{"company": "Les Amanins", "income_account": "70680000 - Séjours - SLA"}])
+        );
+        assert!(article.clone().avec_compte_de_produits("706", " ").corps().get("item_defaults").is_none());
         assert_eq!(NouvelArticle::new("", "x", "g", "u"), Err(ErreurArticle::CodeVide));
         assert_eq!(NouvelArticle::new("a/b", "x", "g", "u"), Err(ErreurArticle::CodeInvalide("a/b".into())));
         assert_eq!(NouvelArticle::new("A", " ", "g", "u"), Err(ErreurArticle::LibelleVide));
         assert_eq!(NouvelArticle::new("A", "x", "", "u"), Err(ErreurArticle::GroupeVide));
         assert_eq!(NouvelArticle::new("A", "x", "g", ""), Err(ErreurArticle::UniteVide));
+    }
+
+    #[test]
+    fn comptes_de_produits() {
+        let faux = FauxTransport::new();
+        faux.repondre_json(200, &json!({"data": [{"name": "70680000 - Séjours - SLA", "company": "Les Amanins"}]}));
+        let comptes = lister_comptes_de_produits(&Dokos::new(&faux)).expect("comptes");
+        assert_eq!(comptes[0].societe, "Les Amanins");
+        let requete = &faux.requetes()[0];
+        assert_eq!(requete.chemin, "/api/resource/Account");
+        let filtres = requete.parametre("filters").unwrap_or_default().to_owned();
+        for attendu in [r#"["root_type","=","Income"]"#, r#"["is_group","=",0]"#, r#"["disabled","=",0]"#] {
+            assert!(filtres.contains(attendu), "{attendu} absent de {filtres}");
+        }
     }
 
     #[test]

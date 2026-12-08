@@ -27,8 +27,8 @@ use crate::ErreurImport;
 use crate::cas::Cas;
 use crate::lecture::{Correspondance as Colonnes, Tableau, associer_colonnes};
 use crate::referentiel::{
-    LISTE_ARTICLES, LISTE_CLIENTS, LISTE_GROUPES_ARTICLES, LISTE_GROUPES_CLIENTS, LISTE_MODES_PAIEMENT,
-    LISTE_TERRITOIRES, LISTE_UNITES, Referentiel,
+    LISTE_ARTICLES, LISTE_CLIENTS, LISTE_COMPTES_PRODUITS, LISTE_GROUPES_ARTICLES, LISTE_GROUPES_CLIENTS,
+    LISTE_MODES_PAIEMENT, LISTE_TERRITOIRES, LISTE_UNITES, Referentiel,
 };
 
 /// Réglages de l'analyse.
@@ -290,6 +290,17 @@ fn dans_liste(referentiel: &Referentiel, liste: &str, champ: &str, valeur: &str)
         .ok_or_else(|| Statut::Introuvable { champ: champ.to_owned(), texte: valeur.to_owned() })
 }
 
+/// Compte de produits existant (nom exact, accents et casse ignorés) et sa société.
+fn compte_de_produits(referentiel: &Referentiel, valeur: &str) -> Result<(String, String), Statut> {
+    let compte = dans_liste(referentiel, LISTE_COMPTES_PRODUITS, "Compte de produits", valeur)?;
+    referentiel
+        .comptes_de_produits
+        .iter()
+        .find(|c| c.id == compte && !c.societe.is_empty())
+        .map(|c| (c.id.clone(), c.societe.clone()))
+        .ok_or_else(|| Statut::Introuvable { champ: "Compte de produits".to_owned(), texte: valeur.to_owned() })
+}
+
 // --- Analyse des valeurs ---------------------------------------------------------
 
 fn obligatoire<'a>(valeur: &'a str, nom: &str) -> Result<&'a str, Statut> {
@@ -374,18 +385,29 @@ pub fn analyser<T: Transport>(
         Cas::Articles => {
             for i in 0..analyse.lignes.len() {
                 let ligne = &analyse.lignes[i];
-                let v: Vec<String> = (0..6).map(|c| valeur(ligne, c)).collect();
+                // Code article, groupe, unité, compte de produits : le code sert aussi de nom.
+                let v: Vec<String> = (0..4).map(|c| valeur(ligne, c)).collect();
                 let resultat = (|| -> Result<Prepare, Statut> {
-                    let groupe =
-                        dans_liste(referentiel, LISTE_GROUPES_ARTICLES, "Groupe", obligatoire(&v[2], "Groupe")?)?;
-                    let unite = dans_liste(referentiel, LISTE_UNITES, "Unité", obligatoire(&v[3], "Unité")?)?;
-                    let article = NouvelArticle::new(&v[0], &v[1], &groupe, &unite)
+                    let code = obligatoire(&v[0], "Code article")?;
+                    let groupe = dans_liste(
+                        referentiel,
+                        LISTE_GROUPES_ARTICLES,
+                        "Groupe d'articles",
+                        obligatoire(&v[1], "Groupe d'articles")?,
+                    )?;
+                    let unite = dans_liste(
+                        referentiel,
+                        LISTE_UNITES,
+                        "Unité de mesure",
+                        obligatoire(&v[2], "Unité de mesure")?,
+                    )?;
+                    let (compte, societe) = compte_de_produits(referentiel, obligatoire(&v[3], "Compte de produits")?)?;
+                    let article = NouvelArticle::new(code, code, &groupe, &unite)
                         .map_err(invalide)?
-                        .vendable(oui_non(&v[4], "Vendable", true)?)
-                        .avec_description(Some(&v[5]));
+                        .avec_compte_de_produits(&compte, &societe);
                     Ok(Prepare::Article(article))
                 })();
-                document_simple(&mut analyse, i, format!("Article {} — {}", v[0], v[1]), resultat);
+                document_simple(&mut analyse, i, format!("Article {}", v[0]), resultat);
             }
         }
         Cas::Clients => {
@@ -1316,17 +1338,43 @@ mod tests {
         let mut referentiel = Referentiel::default();
         referentiel.ajouter(LISTE_GROUPES_ARTICLES, vec![("Restauration".into(), "Restauration".into())]);
         referentiel.ajouter(LISTE_UNITES, vec![("Unité".into(), "Unité".into())]);
+        let compte = "70680000 - H VENTE SEJOUR 10% - SLA";
+        referentiel.ajouter(LISTE_COMPTES_PRODUITS, vec![(compte.into(), compte.into())]);
+        referentiel.comptes_de_produits =
+            vec![dokos_core::article::CompteDeProduits { id: compte.into(), societe: "Les Amanins".into() }];
         let faux = FauxTransport::new();
         let dokos = Dokos::new(&faux);
 
-        let articles = lire_csv("Code;Libellé;Groupe;Unité;Vendable;Description\nGOUTER;Goûter;restauration;unité;non;\nA/B;x;Restauration;Unité;;\nC;x;Boissons;Unité;;\n").expect("csv");
+        // En-têtes de l'export des articles de Dokos, séparateur virgule et guillemets compris.
+        let articles = lire_csv(concat!(
+            "\"Code article\",\"Groupe d'articles\",\"Unité de mesure par défaut\",",
+            "\"Compte de produits (Paramètres par défaut de l'article)\"\n",
+            "\"Nuité Batiment Enfant - séjours\",\"restauration\",\"unité\",\"70680000 - h vente sejour 10% - sla\"\n",
+            "A/B,Restauration,Unité,70680000 - H VENTE SEJOUR 10% - SLA\n",
+            "C,Boissons,Unité,70680000 - H VENTE SEJOUR 10% - SLA\n",
+            "D,Restauration,Unité,706 - Inconnu\n",
+            "E,Restauration,Unité,\n",
+        ))
+        .expect("csv");
         let analyse = analyser(&dokos, Cas::Articles, &articles, &referentiel, &options()).expect("analyse");
+        assert!(analyse.avertissements.is_empty(), "{:?}", analyse.avertissements);
         assert_eq!(analyse.lignes[0].statut, Statut::Pret);
         let Some(Prepare::Article(a)) = &analyse.documents[0].prepare else { panic!() };
-        assert_eq!(a.corps()["is_sales_item"], 0);
+        let corps = a.corps();
+        assert_eq!(
+            (corps["item_code"].as_str(), corps["item_name"].as_str()),
+            (Some("Nuité Batiment Enfant - séjours"), Some("Nuité Batiment Enfant - séjours"))
+        );
+        assert_eq!(corps["is_sales_item"], 1);
+        assert_eq!(corps["stock_uom"], "Unité");
+        assert_eq!(corps["item_defaults"], serde_json::json!([{"company": "Les Amanins", "income_account": compte}]));
         assert_eq!(a.groupe(), "Restauration");
         assert!(matches!(&analyse.lignes[1].statut, Statut::Invalide(_)));
-        assert!(matches!(&analyse.lignes[2].statut, Statut::Introuvable { champ, .. } if champ == "Groupe"));
+        assert!(matches!(&analyse.lignes[2].statut, Statut::Introuvable { champ, .. } if champ == "Groupe d'articles"));
+        assert!(
+            matches!(&analyse.lignes[3].statut, Statut::Introuvable { champ, .. } if champ == "Compte de produits")
+        );
+        assert!(matches!(&analyse.lignes[4].statut, Statut::Invalide(m) if m.contains("Compte de produits")));
 
         let clients = lire_csv("Nom;Type;Groupe de clients;Territoire;E-mail;Téléphone\nMairie de Crest;;;;mairie@crest.fr;\nX;robot;;;;\n").expect("csv");
         let analyse = analyser(&dokos, Cas::Clients, &clients, &referentiel, &options()).expect("analyse");

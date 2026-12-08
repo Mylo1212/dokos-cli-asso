@@ -163,8 +163,14 @@ pendant la création, une barre « document n sur N ».
   - Chaque paiement est créé en **brouillon** : les factures ne sont soldées
     qu'une fois le paiement validé dans Dokos. Le journal comptable est attribué
     par Dokos.
-- **Articles** : créés **désactivés**, à activer depuis le catalogue ou dans
-  Dokos. Un code ou un libellé déjà présent n'est pas recréé.
+- **Articles** : les colonnes sont celles de l'export des articles de Dokos,
+  toutes obligatoires : **Code article** (sert aussi de nom), **Groupe
+  d'articles**, **Unité de mesure par défaut** et **Compte de produits
+  (Paramètres par défaut de l'article)** (liste des comptes de produits de
+  Dokos ; il est enregistré dans les paramètres par défaut de l'article, pour
+  la société du compte). Les articles sont créés **désactivés** et vendables,
+  à activer depuis le catalogue ou dans Dokos. Un code déjà présent n'est pas
+  recréé.
 - **Clients** : un client de même nom n'est pas recréé ; contacts et adresses
   détaillés se saisissent ensuite dans Dokos.
 

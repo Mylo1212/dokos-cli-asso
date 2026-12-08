@@ -3,8 +3,8 @@
 use std::fmt;
 
 use crate::referentiel::{
-    LISTE_ARTICLES, LISTE_CLIENTS, LISTE_FACTURES, LISTE_GROUPES_ARTICLES, LISTE_GROUPES_CLIENTS, LISTE_MODES_PAIEMENT,
-    LISTE_TERRITOIRES, LISTE_UNITES,
+    LISTE_ARTICLES, LISTE_CLIENTS, LISTE_COMPTES_PRODUITS, LISTE_FACTURES, LISTE_GROUPES_ARTICLES,
+    LISTE_GROUPES_CLIENTS, LISTE_MODES_PAIEMENT, LISTE_TERRITOIRES, LISTE_UNITES,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -112,15 +112,30 @@ impl Cas {
                 tarif,
                 reference,
             ],
+            // Mêmes en-têtes que l'export des articles de Dokos.
             Self::Articles => vec![
-                c("Code", true, Genre::Texte, "Code unique de l'article (sans / % < >)."),
-                c("Libellé", true, Genre::Texte, "Nom affiché sur les documents."),
-                c("Groupe", true, Genre::Texte, "Groupe d'articles existant, voir la feuille Listes.")
+                c(
+                    "Code article",
+                    true,
+                    Genre::Texte,
+                    "Code unique de l'article (sans / % < >), aussi son nom sur les documents.",
+                ),
+                c("Groupe d'articles", true, Genre::Texte, "Groupe d'articles existant, voir la feuille Listes.")
                     .liste(LISTE_GROUPES_ARTICLES),
-                c("Unité", true, Genre::Texte, "Unité de mesure existante, voir la feuille Listes.")
-                    .liste(LISTE_UNITES),
-                c("Vendable", false, Genre::OuiNon, "Oui (par défaut) ou Non."),
-                c("Description", false, Genre::Texte, ""),
+                c(
+                    "Unité de mesure par défaut",
+                    true,
+                    Genre::Texte,
+                    "Unité de mesure existante, voir la feuille Listes.",
+                )
+                .liste(LISTE_UNITES),
+                c(
+                    "Compte de produits (Paramètres par défaut de l'article)",
+                    true,
+                    Genre::Texte,
+                    "Compte de produits existant (« 70680000 - … - SLA »), voir la feuille Listes.",
+                )
+                .liste(LISTE_COMPTES_PRODUITS),
             ],
             Self::Clients => vec![
                 c("Nom", true, Genre::Texte, "Nom du client tel qu'il apparaîtra sur les documents."),
@@ -184,14 +199,9 @@ impl Cas {
                 v(""),
                 v("Bon 2026-118"),
             ],
-            Self::Articles => vec![
-                v("GOUTER"),
-                v("Goûter bio"),
-                v("Restauration"),
-                v("Unité"),
-                v("Oui"),
-                v("Goûter servi en fin d'atelier"),
-            ],
+            Self::Articles => {
+                vec![v("GOUTER"), v("Restauration"), v("Unité"), v("70600000 - Prestations de services - SLA")]
+            }
             Self::Clients => {
                 vec![v("Mairie de Crest"), v("Organisation"), v(""), v(""), v("mairie@crest.fr"), v("04 75 00 00 00")]
             }
@@ -208,7 +218,7 @@ impl Cas {
                 "Une ligne par article ; une facture peut avoir autant d'articles que de lignes. Sans Lot, les lignes qui se suivent avec le même client, la même date de facture et la même échéance (et la même Référence, si elle est renseignée) forment une seule facture. Avec un Lot, les lignes qui le partagent forment une seule facture, même éloignées : le client et les dates sont lus sur la première ligne du lot et doivent être identiques sur les autres. Pour deux factures du même client à la même date, indiquez deux Lots différents. Le prix unitaire HT est facultatif : laissé vide, Dokos applique ses listes de prix ; les taxes sont toujours calculées par Dokos. « Tarif du client » à Oui enregistre en plus ce prix dans la liste de prix de Dokos, pour cet article et ce client : c'est la seule écriture de l'import qui ne soit pas un brouillon. Chaque document est créé en brouillon, à relire et valider dans Dokos."
             }
             Self::Articles => {
-                "Une ligne par article. Les articles sont créés désactivés : vous les activez depuis le catalogue de l'appli ou dans Dokos après relecture. Un code ou un libellé déjà présent n'est pas recréé."
+                "Une ligne par article, avec les colonnes de l'export des articles de Dokos : code, groupe, unité et compte de produits (enregistré dans les paramètres par défaut de l'article, pour la société du compte). Le code sert aussi de nom. Les articles sont créés désactivés, vendables : vous les activez depuis le catalogue de l'appli ou dans Dokos après relecture. Un code déjà présent n'est pas recréé."
             }
             Self::Clients => {
                 "Une ligne par client. Un client de même nom n'est pas recréé. Les contacts et adresses détaillés se saisissent ensuite dans Dokos."

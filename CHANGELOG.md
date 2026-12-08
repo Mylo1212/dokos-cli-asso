@@ -8,6 +8,13 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ### Ajouté
 
+- **Import d'articles avec le compte de produits.** Le modèle « Articles »
+  reprend les colonnes de l'export des articles de Dokos : Code article,
+  Groupe d'articles, Unité de mesure par défaut et Compte de produits
+  (Paramètres par défaut de l'article), ce dernier enregistré dans les
+  paramètres par défaut de l'article pour la société du compte. Le code sert
+  aussi de nom ; les colonnes Libellé, Vendable et Description disparaissent
+  (articles vendables). Les anciens modèles d'articles sont à régénérer.
 - **Grand livre de banque (BQ) : factures dans REFINTERNE.** Pour le journal
   de banque (code BQ, ou de type Banque) seulement, la colonne REFINTERNE porte le numéro de la ou des factures réglées par le
   paiement (la ligne de tiers, sa facture ; la ligne de banque, toutes celles
