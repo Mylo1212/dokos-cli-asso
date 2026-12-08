@@ -17,6 +17,16 @@ construction des installateurs (voir `.github/workflows/release.yml`).
   virement trouvé est à vérifier ; une facture réglée en comptabilité sans
   paiement dans Dokos est écartée. L'extrait en Excel est lu avec sa colonne
   Réf. (facture complète) et ses dates sous « Compte ».
+
+- **Contrôle Dokos / comptabilité avant le rapprochement.** Avec l'export du
+  grand livre du compte des virements (CSV en Windows-1252 accepté), le
+  rapprochement vérifie d'abord que chaque règlement du journal REC a son
+  paiement dans Dokos, que chaque paiement validé de Dokos est passé en
+  comptabilité, et que chaque virement du grand livre est dans le relevé.
+  Constats dans le panneau et l'onglet « Contrôle compta » ; rien n'est
+  corrigé. Sur les fichiers réels : 18 règlements sur 18 retrouvés, 2 paiements
+  de Dokos non comptabilisés.
+
 - **Import d'articles avec le compte de produits.** Le modèle « Articles »
   reprend les colonnes de l'export des articles de Dokos : Code article,
   Groupe d'articles, Unité de mesure par défaut et Compte de produits

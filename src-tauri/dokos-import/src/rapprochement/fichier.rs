@@ -12,6 +12,7 @@ use dokos_core::date::Date;
 use rust_xlsxwriter::{Color, ExcelDateTime, Format, Workbook, Worksheet, XlsxError};
 
 use super::appariement::{Rapprochement, Statut, StatutFacture};
+use super::controle::{ControleCompta, GenreConstat};
 use super::{date_courte, nom_du_mois};
 use crate::ErreurImport;
 use crate::cas::Cas;
@@ -19,6 +20,8 @@ use crate::modele::{COULEUR_A_VERIFIER, ContexteModele, LigneRemplie, classeur_m
 use crate::referentiel::Referentiel;
 
 pub const ONGLET_RAPPROCHEMENT: &str = "Rapprochement";
+/// Onglet du contrôle Dokos / comptabilité, quand un grand livre est fourni.
+pub const ONGLET_CONTROLE: &str = "Contrôle compta";
 /// Longueur maximale de la référence d'un paiement.
 const REFERENCE_MAX: usize = 140;
 const COULEUR_SUR: u32 = 0xC8E6C9;
@@ -112,9 +115,72 @@ pub fn classeur(
     let ecrire = || -> Result<Vec<u8>, XlsxError> {
         let mut classeur: Workbook = classeur_modele(Cas::Paiements, referentiel, contexte, Some(lignes.as_slice()))?;
         feuille_rapprochement(classeur.add_worksheet(), r, contexte)?;
+        if let Some(c) = &r.controle {
+            feuille_controle(classeur.add_worksheet(), c)?;
+        }
         classeur.save_to_buffer()
     };
     ecrire().map_err(|e| ErreurImport::Fichier(format!("fichier du rapprochement : {e}")))
+}
+
+/// Contrôle Dokos / comptabilité : un constat par ligne, les plus graves d'abord.
+fn feuille_controle(feuille: &mut Worksheet, c: &ControleCompta) -> Result<(), XlsxError> {
+    feuille.set_name(ONGLET_CONTROLE)?;
+    let titre = Format::new().set_bold().set_font_size(13);
+    let gras = Format::new().set_bold().set_background_color(Color::RGB(0xEEEEEE));
+    let date = Format::new().set_num_format("dd/mm/yyyy");
+    let orange = Format::new().set_background_color(Color::RGB(COULEUR_A_VERIFIER));
+    feuille.write_string_with_format(0, 0, "Contrôle Dokos / comptabilité", &titre)?;
+    let periode = match (c.du, c.au) {
+        (Some(du), Some(au)) => format!(" du {} au {}", date_courte(du), date_courte(au)),
+        _ => String::new(),
+    };
+    feuille.write_string(
+        1,
+        0,
+        format!(
+            "Grand livre {}{periode} : {} virement(s), {} règlement(s) REC, dont {} retrouvé(s) dans Dokos. Rien n'est corrigé : ce sont des constats.",
+            c.comptes.join(", "),
+            c.virements,
+            c.reglements,
+            c.concordants
+        ),
+    )?;
+    let mut ligne = 3;
+    for (col, entete) in ["Constat", "Date", "Détail"].iter().enumerate() {
+        feuille.write_string_with_format(ligne, col as u16, *entete, &gras)?;
+    }
+    ligne += 1;
+    if c.constats.is_empty() {
+        feuille.write_string(ligne, 0, "Aucun écart : Dokos et la comptabilité concordent.")?;
+        ligne += 1;
+    }
+    for constat in &c.constats {
+        let grave =
+            matches!(constat.genre, GenreConstat::AbsentDeDokos | GenreConstat::Brouillon | GenreConstat::Different);
+        if grave {
+            feuille.write_string_with_format(ligne, 0, constat.genre.libelle(), &orange)?;
+        } else {
+            feuille.write_string(ligne, 0, constat.genre.libelle())?;
+        }
+        if let Some(d) = constat.date {
+            ecrire_date(feuille, ligne, 1, d, &date)?;
+        }
+        feuille.write_string(ligne, 2, &constat.texte)?;
+        ligne += 1;
+    }
+    if !c.avertissements.is_empty() {
+        ligne += 1;
+        for avertissement in &c.avertissements {
+            feuille.write_string(ligne, 0, avertissement)?;
+            ligne += 1;
+        }
+    }
+    for (col, largeur) in [34.0, 12.0, 120.0].iter().enumerate() {
+        feuille.set_column_width(col as u16, *largeur)?;
+    }
+    feuille.set_freeze_panes(4, 0)?;
+    Ok(())
 }
 
 fn feuille_rapprochement(

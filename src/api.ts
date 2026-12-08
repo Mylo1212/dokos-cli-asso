@@ -450,6 +450,8 @@ export interface DemandeRapprochement {
   releve: string;
   factures: string | null;
   suivi: string | null;
+  /** Export du grand livre (virements et règlements REC) : contrôle Dokos / comptabilité. */
+  grandLivre: string | null;
   /** Mois réglé (1 à 12) ; null : celui de la plupart des factures. */
   mois: number | null;
   modeDePaiement: string;
@@ -498,7 +500,28 @@ export interface FactureRapprochee {
   } | null;
 }
 
+/** Contrôle Dokos / comptabilité (grand livre fourni). */
+export interface ControleCompta {
+  comptes: string[];
+  du: string | null;
+  au: string | null;
+  virements: number;
+  reglements: number;
+  /** Règlements de la comptabilité retrouvés dans Dokos. */
+  concordants: number;
+  absentsDeDokos: number;
+  brouillons: number;
+  absentsDeLaCompta: number;
+  differents: number;
+  horsReleve: number;
+  /** Paiements de Dokos sur des virements rangés dans un autre compte : non contrôlés. */
+  autreCompte: number;
+  constats: { genre: string; texte: string }[];
+}
+
 export interface ResultatRapprochement {
+  /** Contrôle Dokos / comptabilité, si un grand livre a été fourni. */
+  controle: ControleCompta | null;
   fichier: string;
   mois: number | null;
   avecSuivi: boolean;

@@ -152,7 +152,7 @@ pub fn lire_octets(octets: &[u8], extension: &str) -> Result<Tableau, ErreurImpo
         return Err(ErreurImport::Fichier("fichier trop gros".to_owned()));
     }
     match extension.to_lowercase().as_str() {
-        "csv" | "txt" | "tsv" => lire_csv(&String::from_utf8_lossy(octets)),
+        "csv" | "txt" | "tsv" => lire_csv(&decoder_texte(octets)),
         _ => lire_classeur(octets),
     }
 }
@@ -248,6 +248,28 @@ pub fn date_excel(serie: f64) -> String {
 }
 
 /// CSV en `;` (Excel français) ou `,`, guillemets doublés, première ligne en en-tête.
+/// Texte d'un fichier : UTF-8, sinon Windows-1252 (les exports des logiciels
+/// comptables : « Chloé » y est codé sur un seul octet).
+pub fn decoder_texte(octets: &[u8]) -> String {
+    match std::str::from_utf8(octets) {
+        Ok(texte) => texte.to_owned(),
+        Err(_) => octets.iter().map(|&o| windows_1252(o)).collect(),
+    }
+}
+
+/// Caractère d'un octet Windows-1252 : Latin-1, sauf 0x80 à 0x9F (€, guillemets, tirets…).
+fn windows_1252(octet: u8) -> char {
+    const DE_0X80: [u32; 32] = [
+        0x20AC, 0x81, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x8D,
+        0x017D, 0x8F, 0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A,
+        0x0153, 0x9D, 0x017E, 0x0178,
+    ];
+    match octet {
+        0x80..=0x9F => char::from_u32(DE_0X80[usize::from(octet - 0x80)]).unwrap_or(char::REPLACEMENT_CHARACTER),
+        _ => char::from(octet),
+    }
+}
+
 pub fn lire_csv(texte: &str) -> Result<Tableau, ErreurImport> {
     let texte = texte.trim_start_matches('\u{feff}');
     let premiere = texte.lines().find(|l| !l.trim().is_empty()).unwrap_or_default();
@@ -303,6 +325,14 @@ fn decouper_csv(texte: &str, separateur: char) -> Vec<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn csv_en_windows_1252() {
+        // « Chloé ; 126 € » en Windows-1252 : é = 0xE9, € = 0x80.
+        let octets = [0x43, 0x68, 0x6C, 0x6F, 0xE9, 0x3B, 0x31, 0x32, 0x36, 0x20, 0x80];
+        assert_eq!(decoder_texte(&octets), "Chloé;126 €");
+        assert_eq!(decoder_texte("déjà".as_bytes()), "déjà");
+    }
     use crate::cas::Genre;
 
     #[test]

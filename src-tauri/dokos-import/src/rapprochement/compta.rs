@@ -259,6 +259,7 @@ mod tests {
             nom_client: client.into(),
             reference: reference.into(),
             brouillon: false,
+            compte: String::new(),
         }
     }
 

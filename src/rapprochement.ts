@@ -4,7 +4,7 @@
 // trancher). Rust prépare un fichier d'import « Paiements » à relire ; rien
 // n'est écrit dans Dokos ici. L'import se fait ensuite dans l'onglet Import.
 
-import { api, type FactureRapprochee, type ResultatRapprochement } from "./api";
+import { api, type ControleCompta, type FactureRapprochee, type ResultatRapprochement } from "./api";
 import { alerte, aujourdhui, bouton, caseACocher, champ, h, lienFichier, occupe, selection } from "./dom";
 import {
   assistantActif,
@@ -112,6 +112,14 @@ export function creerRapprochement(): HTMLElement {
     true,
   );
 
+  const grandLivre = choixFichier(
+    "4. Grand livre de la comptabilité",
+    "Export du grand livre du compte des virements (CSV ou tableur). Contrôle d'abord que Dokos et la comptabilité concordent.",
+    () => api.choisirFichier(),
+    zone,
+    true,
+  );
+
   const mois = h("select");
   mois.append(h("option", { value: "" }, "Le plus récent des factures"));
   MOIS.forEach((m, i) => mois.append(h("option", { value: String(i + 1) }, m)));
@@ -156,6 +164,7 @@ export function creerRapprochement(): HTMLElement {
       { id: "releve", libelle: "Lecture du relevé" },
       { id: "factures", libelle: "Factures à régler dans Dokos" },
       { id: "existants", libelle: "Paiements déjà enregistrés" },
+      ...(grandLivre.chemin() ? [{ id: "controle", libelle: "Contrôle Dokos / comptabilité" }] : []),
       { id: "appariement", libelle: "Appariement" },
       ...(avecIa ? [{ id: "ia", libelle: "Corrections de l'IA", unite: "facture", ia: true }] : []),
       { id: "fichier", libelle: "Écriture du fichier" },
@@ -177,6 +186,7 @@ export function creerRapprochement(): HTMLElement {
             releve: cheminReleve,
             factures: factures.chemin(),
             suivi: suivi.chemin(),
+            grandLivre: grandLivre.chemin(),
             mois: mois.value ? Number(mois.value) : null,
             modeDePaiement: mode.value,
             inclureAVerifier: inclure.input.checked,
@@ -201,6 +211,7 @@ export function creerRapprochement(): HTMLElement {
     releve.racine,
     factures.racine,
     suivi.racine,
+    grandLivre.racine,
     h("div", { class: "grille-etroite" }, champ("Mois réglé", mois), champ("Mode de paiement", mode)),
     inclure.label,
     ia.label,
@@ -240,6 +251,47 @@ function ligneFacture(f: FactureRapprochee): HTMLElement {
             (f.avis.montant !== null ? `, ${montant(f.avis.montant, "EUR")}` : "") +
             (f.avis.explication ? ` — ${f.avis.explication}` : "") +
             (f.avis.refus ? ` (non appliqué : ${f.avis.refus})` : ""),
+        )
+      : null,
+  );
+}
+
+/** Contrôle Dokos / comptabilité : le résumé, puis chaque constat (dans le fichier aussi). */
+function blocControle(c: ControleCompta): HTMLElement {
+  const ecarts = c.absentsDeDokos + c.brouillons + c.differents;
+  const resume = [
+    `${c.concordants} règlement${c.concordants > 1 ? "s" : ""} de la comptabilité sur ${c.reglements} retrouvé${c.concordants > 1 ? "s" : ""} dans Dokos`,
+    c.absentsDeDokos > 0 ? `${c.absentsDeDokos} absent${c.absentsDeDokos > 1 ? "s" : ""} de Dokos` : "",
+    c.brouillons > 0 ? `${c.brouillons} en brouillon dans Dokos` : "",
+    c.absentsDeLaCompta > 0
+      ? `${c.absentsDeLaCompta} paiement${c.absentsDeLaCompta > 1 ? "s" : ""} de Dokos pas encore en comptabilité`
+      : "",
+    c.differents > 0
+      ? `${c.differents} virement${c.differents > 1 ? "s" : ""} différent${c.differents > 1 ? "s" : ""} du relevé`
+      : "",
+    c.horsReleve > 0
+      ? `${c.horsReleve} virement${c.horsReleve > 1 ? "s" : ""} absent${c.horsReleve > 1 ? "s" : ""} du relevé`
+      : "",
+    c.autreCompte > 0
+      ? `${c.autreCompte} paiement${c.autreCompte > 1 ? "s" : ""} sur des virements d'un autre compte (non contrôlé${c.autreCompte > 1 ? "s" : ""})`
+      : "",
+  ].filter(Boolean);
+  return h(
+    "div",
+    {},
+    h("h3", {}, "Contrôle Dokos / comptabilité"),
+    h("p", { class: "sans-marge" }, resume.join(" · ") + "."),
+    ecarts === 0 && c.constats.length === 0 ? h("p", { class: "note" }, "Dokos et la comptabilité concordent.") : null,
+    c.constats.length > 0
+      ? h(
+          "details",
+          { class: "avertissements" },
+          h(
+            "summary",
+            {},
+            `${c.constats.length} constat${c.constats.length > 1 ? "s" : ""} (onglet « Contrôle compta » du fichier)`,
+          ),
+          ...c.constats.map((k) => h("p", { class: "reference" }, `${k.genre} — ${k.texte}`)),
         )
       : null,
   );
@@ -306,6 +358,7 @@ function resultat(r: ResultatRapprochement): HTMLElement[] {
             : []),
         ]
       : []),
+    ...(r.controle ? [blocControle(r.controle)] : []),
     ...(r.avertissements.length > 0
       ? [
           h(

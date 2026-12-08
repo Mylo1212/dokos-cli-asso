@@ -620,6 +620,9 @@ pub struct DemandeRapprochement {
     /// Suivi de scolarité, facultatif.
     #[serde(default)]
     pub suivi: Option<String>,
+    /// Export du grand livre (virements et règlements REC), facultatif : contrôle Dokos / comptabilité.
+    #[serde(default)]
+    pub grand_livre: Option<String>,
     /// Mois réglé (1 à 12) ; aucun : celui de la plupart des factures.
     #[serde(default)]
     pub mois: Option<u8>,
@@ -682,9 +685,39 @@ pub struct FactureRapprocheeVue {
     pub avis: Option<AvisIaVue>,
 }
 
+/// Contrôle Dokos / comptabilité (grand livre fourni).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ControleComptaVue {
+    pub comptes: Vec<String>,
+    pub du: Option<String>,
+    pub au: Option<String>,
+    pub virements: usize,
+    pub reglements: usize,
+    /// Règlements de la comptabilité retrouvés dans Dokos.
+    pub concordants: usize,
+    pub absents_de_dokos: usize,
+    pub brouillons: usize,
+    pub absents_de_la_compta: usize,
+    pub differents: usize,
+    pub hors_releve: usize,
+    /// Paiements de Dokos sur des virements rangés dans un autre compte : non contrôlés.
+    pub autre_compte: usize,
+    pub constats: Vec<ConstatVue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConstatVue {
+    pub genre: String,
+    pub texte: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResultatRapprochementVue {
+    /// Contrôle Dokos / comptabilité, si un grand livre a été fourni.
+    pub controle: Option<ControleComptaVue>,
     pub fichier: String,
     pub mois: Option<u8>,
     pub avec_suivi: bool,

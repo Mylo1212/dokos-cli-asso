@@ -208,6 +208,8 @@ pub struct Rapprochement {
     pub avis: Vec<Option<AvisIa>>,
     /// Par facture : affectation changée par l'IA (lignes en violet dans le fichier).
     pub modifiees_par_ia: Vec<bool>,
+    /// Contrôle Dokos / comptabilité, si un grand livre a été fourni.
+    pub controle: Option<super::controle::ControleCompta>,
     /// Par mouvement : paiements de Dokos qui l'utilisent déjà.
     pub deja: Vec<Vec<DejaSaisi>>,
     /// Par mouvement : clients que ce payeur a déjà réglés.
@@ -431,6 +433,7 @@ impl Rapprochement {
             notes_factures,
             avis: vec![None; n],
             modifiees_par_ia: vec![false; n],
+            controle: None,
             deja,
             payeurs,
             avertissements,
@@ -1868,6 +1871,7 @@ mod tests {
             nom_client: client.into(),
             reference: reference.into(),
             brouillon: false,
+            compte: String::new(),
         }
     }
 

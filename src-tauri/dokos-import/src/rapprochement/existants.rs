@@ -38,6 +38,8 @@ pub struct PaiementExistant {
     pub nom_client: String,
     pub reference: String,
     pub brouillon: bool,
+    /// Compte d'encaissement dans Dokos (vide s'il n'est pas connu).
+    pub compte: String,
 }
 
 impl From<PaiementRecu> for PaiementExistant {
@@ -50,6 +52,7 @@ impl From<PaiementRecu> for PaiementExistant {
             client: p.client,
             nom_client: p.nom_client,
             reference: p.reference,
+            compte: p.compte,
         }
     }
 }
@@ -261,6 +264,7 @@ mod tests {
             nom_client: client.into(),
             reference: reference.into(),
             brouillon: false,
+            compte: String::new(),
         }
     }
 

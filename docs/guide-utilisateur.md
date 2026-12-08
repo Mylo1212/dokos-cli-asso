@@ -426,11 +426,21 @@ cette étape.
    parent paie quoi, quel mois un virement règle, virement commun à deux
    parents. Il n'a pas besoin d'être à jour : un virement postérieur à la
    dernière date notée n'est pas une anomalie.
-4. **Mois réglé** : par défaut, le plus récent qui compte au moins trois
+4. **Grand livre de la comptabilité** (facultatif) : l'export du grand
+   livre du compte des virements (CSV ou tableur : Compte, Journal, Date,
+   Pièce, Libellé, Référence, Débit, Crédit). Il est d'abord confronté à
+   Dokos : chaque règlement du journal REC doit avoir son paiement dans Dokos
+   (même client, même montant, à trois jours près), chaque paiement validé de
+   Dokos sur ce compte et dans la période doit être passé en comptabilité,
+   et chaque virement du grand livre doit être dans le relevé. Les paiements
+   portant sur des virements que la comptabilité range dans un autre compte
+   sont comptés à part. Ce sont des constats : rien n'est corrigé, ils sont
+   dans le panneau et l'onglet « Contrôle compta » du fichier.
+5. **Mois réglé** : par défaut, le plus récent qui compte au moins trois
    factures (de vieux restes plus nombreux ne l'emportent pas sur le mois en
    cours).
    **Mode de paiement** : celui des paiements créés (« Virement » par défaut).
-5. **Préparer le fichier d'import**. Les étapes s'affichent au fur et à
+6. **Préparer le fichier d'import**. Les étapes s'affichent au fur et à
    mesure, avec le temps écoulé ; les corrections de l'IA ont leur barre
    (« facture n sur N ») et peuvent prendre quelques minutes : vous pouvez
    aller dans les autres onglets en attendant.

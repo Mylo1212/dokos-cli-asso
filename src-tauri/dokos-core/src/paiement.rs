@@ -122,6 +122,9 @@ pub struct PaiementRecu {
     pub nom_client: String,
     #[serde(rename = "reference_no", default, deserialize_with = "texte_ou_vide")]
     pub reference: String,
+    /// Compte d'encaissement (« 51140000 - VIREMENTS CLIENTS - ALA »).
+    #[serde(rename = "paid_to", default, deserialize_with = "texte_ou_vide")]
+    pub compte: String,
 }
 
 /// Paiements reçus de clients, brouillons et validés (pas les annulés), datés
@@ -131,13 +134,21 @@ pub fn lister_paiements_recus<T: Transport>(
     du: Date,
     au: Date,
 ) -> Result<Vec<PaiementRecu>, DokosError> {
-    let liste =
-        Liste::new(&["name", "docstatus", "posting_date", "paid_amount", "party", "party_name", "reference_no"])
-            .filtre(Filtre::egal("payment_type", "Receive"))
-            .filtre(Filtre::egal("party_type", "Customer"))
-            .filtre(Filtre::inferieur("docstatus", 2))
-            .filtre(Filtre::entre("posting_date", du.to_string(), au.to_string()))
-            .ordre("posting_date asc, name asc");
+    let liste = Liste::new(&[
+        "name",
+        "docstatus",
+        "posting_date",
+        "paid_amount",
+        "party",
+        "party_name",
+        "reference_no",
+        "paid_to",
+    ])
+    .filtre(Filtre::egal("payment_type", "Receive"))
+    .filtre(Filtre::egal("party_type", "Customer"))
+    .filtre(Filtre::inferieur("docstatus", 2))
+    .filtre(Filtre::entre("posting_date", du.to_string(), au.to_string()))
+    .ordre("posting_date asc, name asc");
     dokos.lister_tout(DOCTYPE_PAIEMENT, &liste, PAIEMENTS_MAX)
 }
 
@@ -560,7 +571,8 @@ mod tests {
             200,
             &json!({"data": [
                 {"name": "ACC-PAY-1", "docstatus": 1, "posting_date": "2026-10-12", "paid_amount": 158.0,
-                 "party": "CUST-1", "party_name": "Julie Lacombe", "reference_no": "BQ3 495 VIR M OU MME LACOMBE"},
+                 "party": "CUST-1", "party_name": "Julie Lacombe", "reference_no": "BQ3 495 VIR M OU MME LACOMBE",
+                 "paid_to": "51140000 - VIREMENTS CLIENTS - ALA"},
                 {"name": "ACC-PAY-2", "docstatus": 0, "posting_date": "2026-10-13", "paid_amount": null,
                  "party": "CUST-2", "party_name": null, "reference_no": null},
             ]}),
@@ -574,6 +586,7 @@ mod tests {
             (1, 158.0, "BQ3 495 VIR M OU MME LACOMBE")
         );
         assert_eq!((paiements[1].montant, paiements[1].reference.as_str()), (0.0, ""));
+        assert_eq!(paiements[0].compte, "51140000 - VIREMENTS CLIENTS - ALA");
         let requete = &faux.requetes()[0];
         assert_eq!(requete.chemin, "/api/resource/Payment%20Entry");
         let filtres = requete.parametre("filters").unwrap_or_default();

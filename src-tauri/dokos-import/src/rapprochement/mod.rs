@@ -20,6 +20,7 @@
 
 pub mod appariement;
 pub mod compta;
+pub mod controle;
 pub mod existants;
 pub mod factures;
 pub mod fichier;

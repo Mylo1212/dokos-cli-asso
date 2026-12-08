@@ -10,6 +10,7 @@ use assistant_core::rapprochement::avis;
 use dokos_core::date::Date;
 use dokos_core::{Dokos, Transport};
 use dokos_import::modele::ContexteModele;
+use dokos_import::rapprochement::controle::{self, GenreConstat};
 use dokos_import::rapprochement::fichier::{self, Options};
 use dokos_import::rapprochement::{Rapprochement, StatutFacture, existants, factures, lire_releve, lire_suivi};
 use dokos_import::{Cas, Referentiel, lire_fichier};
@@ -110,8 +111,20 @@ pub fn rapprocher<D: Transport, I: Transport>(
         }
     };
 
+    // D'abord, le contrôle Dokos / comptabilité : ce que dit le grand livre face à Dokos et au relevé.
+    let controle = match chemin(&demande.grand_livre) {
+        Some(p) => {
+            progression(ProgressionVue::etape("controle"));
+            let gl = controle::lire_grand_livre(p).map_err(texte)?;
+            let toutes = factures::toutes(&referentiel.factures_a_regler);
+            Some(controle::controler(&gl, &existants, &releve.mouvements, &toutes))
+        }
+        None => None,
+    };
+
     progression(ProgressionVue::etape("appariement"));
     let mut r = Rapprochement::calculer_avec(releve.mouvements, a_rapprocher, suivi, demande.mois, &existants);
+    r.controle = controle;
     let brouillons: Vec<&str> = r.deja.iter().flatten().filter(|s| s.brouillon).map(|s| s.paiement.as_str()).collect();
     if !brouillons.is_empty() {
         avertissements.push(format!(
@@ -226,6 +239,7 @@ fn vue(
         .collect();
     factures.sort_by_key(|(rang, _)| *rang);
     ResultatRapprochementVue {
+        controle: r.controle.as_ref().map(vue_controle),
         fichier,
         mois: r.mois,
         avec_suivi: r.suivi.is_some(),
@@ -251,6 +265,28 @@ fn vue(
     }
 }
 
+fn vue_controle(c: &controle::ControleCompta) -> ControleComptaVue {
+    ControleComptaVue {
+        comptes: c.comptes.clone(),
+        du: c.du.map(|d| d.to_string()),
+        au: c.au.map(|d| d.to_string()),
+        virements: c.virements,
+        reglements: c.reglements,
+        concordants: c.concordants,
+        absents_de_dokos: c.nombre(GenreConstat::AbsentDeDokos),
+        brouillons: c.nombre(GenreConstat::Brouillon),
+        absents_de_la_compta: c.nombre(GenreConstat::AbsentDeLaCompta),
+        differents: c.nombre(GenreConstat::Different),
+        hors_releve: c.nombre(GenreConstat::HorsReleve),
+        autre_compte: c.autre_compte,
+        constats: c
+            .constats
+            .iter()
+            .map(|k| ConstatVue { genre: k.genre.libelle().to_owned(), texte: k.texte.clone() })
+            .collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use dokos_core::transport::faux::FauxTransport;
@@ -263,6 +299,7 @@ mod tests {
             releve: releve.display().to_string(),
             factures: None,
             suivi: Some("  ".into()),
+            grand_livre: None,
             mois: None,
             mode_de_paiement: "Virement".into(),
             inclure_a_verifier: true,
