@@ -49,6 +49,9 @@ pub struct Mouvement {
     pub journal: String,
     pub piece: String,
     pub libelle: String,
+    /// Référence de l'écriture (colonne « Ref. » d'un extrait de compte), par
+    /// exemple la facture réglée par une écriture du journal REC ; vide sinon.
+    pub reference: String,
     /// Toujours positif ; le côté est donné par `sens`.
     pub montant: f64,
     pub sens: Sens,
@@ -118,6 +121,7 @@ pub fn analyser_texte(texte: &str) -> Releve {
             journal: brute.journal,
             piece: brute.piece,
             libelle: brute.libelle,
+            reference: brute.reference,
             montant: brute.montant,
             sens: brute.sens,
         });
@@ -136,9 +140,29 @@ struct LigneBrute {
     journal: String,
     piece: String,
     libelle: String,
+    reference: String,
     montant: f64,
     sens: Sens,
     solde: Option<f64>,
+}
+
+/// Journaux écrits sans numéro de pièce dans un extrait de compte : ceux des
+/// règlements et des ventes exportés par l'appli (« 11/09/2026 REC Clarisse
+/// DELATOUR ACC-SINV-… 142,00 -373,00 »).
+const JOURNAUX_SANS_PIECE: &[&str] = &["REC", "VEN"];
+
+/// Référence de facture en fin de libellé (« Clarisse DELATOUR ACC-SINV-2026-01 »),
+/// séparée du libellé. Le PDF peut la tronquer : elle sert alors d'indice, pas d'identifiant.
+fn separer_reference(libelle: &str) -> (String, String) {
+    let mut jetons: Vec<&str> = libelle.split_whitespace().collect();
+    match jetons.last() {
+        Some(dernier) if dernier.to_uppercase().contains("SINV") && jetons.len() > 1 => {
+            let reference = (*dernier).to_owned();
+            jetons.pop();
+            (jetons.join(" "), reference)
+        }
+        _ => (libelle.to_owned(), String::new()),
+    }
 }
 
 /// Nombre à deux décimales (« 158,00 », « -7 796,00 » coupé en « -7 » et
@@ -233,6 +257,7 @@ fn analyser_ligne(ligne: &str, solde_precedent: Option<f64>) -> Option<LigneBrut
             ((*j).to_owned(), (*p).to_owned(), 3)
         }
         (Some(p), _) if chiffres(p) && jetons.len() > 3 => (String::new(), (*p).to_owned(), 2),
+        (Some(j), _) if JOURNAUX_SANS_PIECE.contains(j) && jetons.len() > 3 => ((*j).to_owned(), String::new(), 2),
         _ => (String::new(), String::new(), 1),
     };
 
@@ -284,11 +309,12 @@ fn analyser_ligne(ligne: &str, solde_precedent: Option<f64>) -> Option<LigneBrut
     };
     let fin_libelle = fin_montant - absorbes;
     let libelle = jetons.get(debut_libelle..fin_libelle).map(|j| j.join(" ")).unwrap_or_default();
+    let (libelle, reference) = separer_reference(&libelle);
     let mot = normaliser(&libelle);
     if mot.starts_with("total") || mot.starts_with("report") || mot.starts_with("solde") {
-        return Some(LigneBrute { date, journal, piece, libelle, montant: 0.0, sens, solde });
+        return Some(LigneBrute { date, journal, piece, libelle, reference, montant: 0.0, sens, solde });
     }
-    Some(LigneBrute { date, journal, piece, libelle, montant, sens, solde })
+    Some(LigneBrute { date, journal, piece, libelle, reference, montant, sens, solde })
 }
 
 /// Relevé en tableur : la ligne d'en-têtes est la première qui a une colonne
@@ -296,19 +322,31 @@ fn analyser_ligne(ligne: &str, solde_precedent: Option<f64>) -> Option<LigneBrut
 pub fn releve_depuis_tableau(tableau: &Tableau) -> Result<Releve, ErreurImport> {
     let mut rangees: Vec<&[String]> = vec![tableau.entetes.as_slice()];
     rangees.extend(tableau.lignes.iter().map(|(_, l)| l.as_slice()));
-    let i_entetes = rangees
-        .iter()
-        .position(|r| colonne(r, &["date"]).is_some() && colonne(r, &["debit", "credit", "montant"]).is_some())
+    let est_une_date = |texte: &str| texte.split_whitespace().next().is_some_and(|d| d.parse::<Date>().is_ok());
+    // Colonne des dates sans en-tête « Date » (extrait de compte de Cegid : sous « Compte ») :
+    // la première dont une cellule des lignes suivantes est une date.
+    let colonne_des_dates = |i: usize| {
+        colonne(rangees[i], &["date"]).or_else(|| {
+            (0..rangees[i].len()).find(|&c| rangees[i + 1..].iter().any(|r| est_une_date(&cellule(r, Some(c)))))
+        })
+    };
+    let i_entetes = (0..rangees.len())
+        .find(|&i| colonne(rangees[i], &["debit", "credit", "montant"]).is_some() && colonne_des_dates(i).is_some())
         .ok_or_else(|| {
             ErreurImport::Colonnes(
-                "relevé : il faut une colonne Date et une colonne Débit, Crédit ou Montant".to_owned(),
+                "relevé : il faut une colonne de dates et une colonne Débit, Crédit ou Montant".to_owned(),
             )
         })?;
     let entetes = rangees[i_entetes];
-    let i_date = colonne(entetes, &["date"]).unwrap_or(0);
+    let i_date = colonne_des_dates(i_entetes).unwrap_or(0);
     let i_libelle = colonne(entetes, &["libelle", "intitule", "description", "motif", "nature"]);
     let i_piece = colonne(entetes, &["piece", "reference"]);
     let i_journal = entetes.iter().position(|e| ["jal", "journal", "code journal"].contains(&normaliser(e).as_str()));
+    // « Ref. » d'un extrait de compte : la facture réglée par une écriture REC.
+    let i_reference = entetes.iter().position(|e| {
+        let e = normaliser(e);
+        ["ref", "ref interne", "refinterne"].contains(&e.trim_end_matches('.').trim())
+    });
     let i_debit = colonne(entetes, &["debit"]);
     let i_credit = colonne(entetes, &["credit"]);
     let i_montant = colonne(entetes, &["montant"]);
@@ -342,6 +380,7 @@ pub fn releve_depuis_tableau(tableau: &Tableau) -> Result<Releve, ErreurImport> 
             journal: cellule(rangee, i_journal),
             piece: cellule(rangee, i_piece),
             libelle: cellule(rangee, i_libelle),
+            reference: cellule(rangee, i_reference),
             montant,
             sens,
         });
@@ -384,17 +423,23 @@ Compte Jal N°pièce Libellé Ref. Débit Crédit Solde progressif
 10/09/2026 BQ3 404 VIR INST M OU MME DUPONT THIB 158,00 -158,00
 
 10/09/2026 BQ3 405 VIR INST MME DURAND CELINE 10,00 -168,00
-14/10/2026 BQ3 498 VIR MR NADIR MARTIN 1 440,00 -1 608,00
-14/10/2026 BQ3 499 FACTURE 12 999,00 -2 607,00
-15/10/2026 BQ3 500 REMBOURSEMENT 7,00 -2 600,00
-                                         Total 51132000 2 614,00 -2 600,00
+11/09/2026 REC Céline DURAND ACC-SINV-2026-01 10,00 -158,00
+14/10/2026 BQ3 498 VIR MR NADIR MARTIN 1 440,00 -1 598,00
+14/10/2026 BQ3 499 FACTURE 12 999,00 -2 597,00
+15/10/2026 BQ3 500 REMBOURSEMENT 7,00 -2 590,00
+                                         Total 51132000 10,00 2 614,00 -2 590,00
                                    04/12/2026 23:14:16 Page : 1 / 2
 ";
 
     #[test]
     fn lignes_du_pdf() {
-        let r = analyser_texte(EXTRAIT);
-        assert_eq!(r.mouvements.len(), 5, "{:?}", r.mouvements);
+        let mut r = analyser_texte(EXTRAIT);
+        assert_eq!(r.mouvements.len(), 6, "{:?}", r.mouvements);
+        // Règlement REC : journal sans pièce, référence de facture séparée du nom.
+        let rec = r.mouvements.remove(2);
+        assert_eq!((rec.journal.as_str(), rec.piece.as_str()), ("REC", ""));
+        assert_eq!((rec.libelle.as_str(), rec.reference.as_str()), ("Céline DURAND", "ACC-SINV-2026-01"));
+        assert_eq!((rec.montant, rec.sens), (10.0, Sens::Debit));
         let m = &r.mouvements[0];
         assert_eq!((m.numero, m.date.to_string().as_str()), (1, "2026-09-10"));
         assert_eq!((m.journal.as_str(), m.piece.as_str()), ("BQ3", "404"));
@@ -445,5 +490,26 @@ Compte Jal N°pièce Libellé Ref. Débit Crédit Solde progressif
         assert_eq!((r.mouvements[1].montant, r.mouvements[1].sens), (45.1, Sens::Debit));
         assert_eq!(r.mouvements[1].libelle, "PRLV EDF");
         assert!(releve_depuis_tableau(&Tableau { entetes: t(&["Nom"]), ..Tableau::default() }).is_err());
+    }
+
+    #[test]
+    fn extrait_de_compte_en_tableur() {
+        let t = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<String>>();
+        // Mise en page de l'extrait de compte de Cegid : les dates sous « Compte ».
+        let tableau = Tableau {
+            marque: None,
+            entetes: t(&["Compte", "Jal", "N°pièce", "Libellé", "Ref.", "Débit", "Crédit", "Solde progressif"]),
+            lignes: vec![
+                (2, t(&["51140000", "", "", "VIREMENTS CLIENTS", "", "", "", ""])),
+                (3, t(&["11/09/2026", "BQ3", "421", "VIR MLLE DELATOUR CLARISSE", "", "", "446,00", "-446,00"])),
+                (4, t(&["11/09/2026", "REC", "", "Clarisse DELATOUR", "ACC-SINV-2026-01234", "142,00", "", "-304,00"])),
+            ],
+        };
+        let r = releve_depuis_tableau(&tableau).expect("relevé");
+        assert_eq!(r.mouvements.len(), 2);
+        let (virement, reglement) = (&r.mouvements[0], &r.mouvements[1]);
+        assert_eq!((virement.journal.as_str(), virement.piece.as_str(), virement.sens), ("BQ3", "421", Sens::Credit));
+        assert_eq!((reglement.journal.as_str(), reglement.reference.as_str()), ("REC", "ACC-SINV-2026-01234"));
+        assert_eq!((reglement.montant, reglement.sens), (142.0, Sens::Debit));
     }
 }

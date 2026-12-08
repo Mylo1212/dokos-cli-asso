@@ -639,6 +639,8 @@ pub struct BilanRapprochementVue {
     pub ignores: usize,
     /// Lignes entièrement utilisées par des paiements déjà enregistrés dans Dokos.
     pub deja_saisis: usize,
+    /// Règlements déjà passés en comptabilité (écritures REC de l'extrait).
+    pub reglements: usize,
     /// Factures dont l'affectation a été changée par l'IA (en violet dans le fichier).
     pub modifiees_par_ia: usize,
     pub factures: usize,

@@ -297,6 +297,7 @@ mod tests {
             journal: "BQ3".into(),
             piece: (400 + numero).to_string(),
             libelle: libelle.into(),
+            reference: String::new(),
             montant,
             sens: Sens::Credit,
         }

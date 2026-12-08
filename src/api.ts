@@ -465,6 +465,8 @@ export interface BilanRapprochement {
   ignores: number;
   /** Lignes entièrement utilisées par des paiements déjà enregistrés dans Dokos. */
   dejaSaisis: number;
+  /** Règlements déjà passés en comptabilité (écritures REC de l'extrait). */
+  reglements: number;
   /** Factures dont l'affectation a été changée par l'IA (en violet dans le fichier). */
   modifieesParIa: number;
   factures: number;

@@ -8,6 +8,15 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ### Ajouté
 
+- **Rapprochement : règlements déjà passés en comptabilité.** Les écritures au
+  débit du journal REC d'un extrait de compte (règlements de factures) ne
+  sont plus ignorées : chacune est rattachée au virement qu'elle utilise (par
+  le paiement de Dokos correspondant, le nom à 7 jours près ou une somme
+  exacte du même jour), et le virement n'est plus proposé que pour son reste.
+  Un paiement de Dokos n'est jamais compté deux fois ; un règlement sans
+  virement trouvé est à vérifier ; une facture réglée en comptabilité sans
+  paiement dans Dokos est écartée. L'extrait en Excel est lu avec sa colonne
+  Réf. (facture complète) et ses dates sous « Compte ».
 - **Import d'articles avec le compte de produits.** Le modèle « Articles »
   reprend les colonnes de l'export des articles de Dokos : Code article,
   Groupe d'articles, Unité de mesure par défaut et Compte de produits

@@ -33,6 +33,7 @@
 
 use std::cmp::Reverse;
 
+use super::compta::{self, Reglement};
 use super::existants::{self, DejaSaisi, PaiementExistant, Payeur};
 use super::factures::FactureARapprocher;
 use super::noms::{mot_correspond, mots, mots_retrouves};
@@ -66,6 +67,9 @@ pub enum Statut {
     Ignore,
     /// Ligne entièrement utilisée par des paiements déjà enregistrés dans Dokos.
     DejaSaisi,
+    /// Règlement de facture déjà passé en comptabilité (écriture REC de
+    /// l'extrait) : il utilise une partie d'un virement, sans en être un.
+    Reglement,
 }
 
 impl Statut {
@@ -77,6 +81,7 @@ impl Statut {
             Self::AutreMois => "autre mois",
             Self::Ignore => "ignoré",
             Self::DejaSaisi => "déjà dans Dokos",
+            Self::Reglement => "règlement comptabilisé",
         }
     }
 }
@@ -170,6 +175,8 @@ pub struct Bilan {
     pub autre_mois: usize,
     pub ignores: usize,
     pub deja_saisis: usize,
+    /// Règlements déjà passés en comptabilité (écritures REC de l'extrait).
+    pub reglements: usize,
     pub factures_reglees: usize,
     pub factures_a_verifier: usize,
     pub factures_partielles: usize,
@@ -332,8 +339,25 @@ impl Rapprochement {
         mois: Option<u8>,
         existants: &[PaiementExistant],
     ) -> Self {
+        let mut factures = factures;
         let mois = mois.filter(|m| (1..=12).contains(m)).or_else(|| mois_des_factures(&factures));
-        let deja = existants::rattacher(&mouvements, existants);
+        // Règlements de l'extrait (journal REC) : hors des virements, rattachés à ceux qu'ils utilisent.
+        let sont_reglements: Vec<bool> = mouvements.iter().map(compta::est_reglement).collect();
+        let mut deja = existants::rattacher_hors(&mouvements, existants, &sont_reglements);
+        let reglements = compta::lettrer(&mouvements, &sont_reglements, existants, &mut deja);
+        // Facture réglée en comptabilité sans paiement dans Dokos : écartée, pour ne pas la régler deux fois.
+        let reglees_en_compta: Vec<&str> = reglements
+            .iter()
+            .filter(|r| r.paiement.is_none())
+            .map(|r| mouvements[r.mouvement].reference.trim())
+            .filter(|f| !f.is_empty())
+            .collect();
+        let ecartees: Vec<String> = factures
+            .iter()
+            .filter(|f| reglees_en_compta.iter().any(|x| x.eq_ignore_ascii_case(&f.id)))
+            .map(|f| f.id.clone())
+            .collect();
+        factures.retain(|f| !ecartees.contains(&f.id));
         let payeurs = existants::carnet(&mouvements, existants, &deja);
         // Le moteur ne voit que ce qui reste disponible sur chaque ligne.
         let disponibles: Vec<Mouvement> = mouvements
@@ -347,6 +371,14 @@ impl Rapprochement {
         let contexte = Contexte::new(&disponibles, &factures, &payeurs);
         let mut etat = Etat::new(&contexte);
         etat.deja_saisis(&deja);
+        etat.reglements(&reglements);
+        if !ecartees.is_empty() {
+            etat.avertissements.push(format!(
+                "{} facture(s) réglée(s) en comptabilité sans paiement dans Dokos, écartée(s) du rapprochement : {}",
+                ecartees.len(),
+                ecartees.join(", ")
+            ));
+        }
         etat.choisir_sens();
         let mut resultat_suivi = None;
         match (&suivi, mois) {
@@ -595,7 +627,9 @@ impl Rapprochement {
             _ => {
                 let reste_du = self.factures[f].reste_du;
                 let candidats = (0..self.mouvements.len())
-                    .filter(|&m| !matches!(self.lignes[m].statut, Statut::Ignore | Statut::DejaSaisi))
+                    .filter(|&m| {
+                        !matches!(self.lignes[m].statut, Statut::Ignore | Statut::DejaSaisi | Statut::Reglement)
+                    })
                     .filter(|&m| self.lie(m, f) || (self.disponible(m) - reste_du).abs() < TOLERANCE)
                     .take(CANDIDATS_IA_MAX)
                     .collect();
@@ -630,7 +664,7 @@ impl Rapprochement {
         liste.extend((0..self.factures.len()).filter(|&f| {
             matches!(self.statut_facture(f), StatutFacture::SansPaiement | StatutFacture::Partielle)
                 && (0..self.mouvements.len()).any(|m| {
-                    !matches!(self.lignes[m].statut, Statut::Ignore | Statut::DejaSaisi)
+                    !matches!(self.lignes[m].statut, Statut::Ignore | Statut::DejaSaisi | Statut::Reglement)
                         && self.restant(m) > TOLERANCE
                         && self.lie(m, f)
                 })
@@ -692,7 +726,10 @@ impl Rapprochement {
     /// Ligne et montant retenus par l'IA, ou la raison du refus.
     fn controler_avis(&self, f: usize, piece: &str, montant: Option<f64>) -> Result<(usize, f64), String> {
         let m = (0..self.mouvements.len())
-            .find(|&m| self.mouvements[m].piece == piece && !matches!(self.lignes[m].statut, Statut::Ignore))
+            .find(|&m| {
+                self.mouvements[m].piece == piece
+                    && !matches!(self.lignes[m].statut, Statut::Ignore | Statut::Reglement)
+            })
             .ok_or_else(|| format!("pièce {piece} absente du relevé"))?;
         if self.lignes[m].statut == Statut::DejaSaisi {
             return Err(format!("pièce {piece} déjà entièrement enregistrée dans Dokos"));
@@ -737,6 +774,7 @@ impl Rapprochement {
                 Statut::AutreMois => bilan.autre_mois += 1,
                 Statut::Ignore => bilan.ignores += 1,
                 Statut::DejaSaisi => bilan.deja_saisis += 1,
+                Statut::Reglement => bilan.reglements += 1,
             }
             bilan.montant_affecte += ligne.montant_affecte();
         }
@@ -834,14 +872,25 @@ impl<'a> Etat<'a> {
     fn deja_saisis(&mut self, deja: &[Vec<DejaSaisi>]) {
         let c = self.c;
         for (m, paiements) in deja.iter().enumerate().filter(|(_, d)| !d.is_empty()) {
-            let qui: Vec<String> = paiements
-                .iter()
-                .map(|s| {
-                    let brouillon = if s.brouillon { ", brouillon" } else { "" };
-                    format!("{} ({}, {}{brouillon})", s.paiement, s.nom_client, euros(s.montant))
-                })
-                .collect();
-            let texte = format!("déjà dans Dokos : {}", qui.join(", "));
+            let qui = |compta: bool| -> Vec<String> {
+                paiements
+                    .iter()
+                    .filter(|s| s.compta == compta)
+                    .map(|s| {
+                        let brouillon = if s.brouillon { ", brouillon" } else { "" };
+                        format!("{} ({}, {}{brouillon})", s.paiement, s.nom_client, euros(s.montant))
+                    })
+                    .collect()
+            };
+            let (dans_dokos, en_compta) = (qui(false), qui(true));
+            let mut parties = Vec::new();
+            if !dans_dokos.is_empty() {
+                parties.push(format!("déjà dans Dokos : {}", dans_dokos.join(", ")));
+            }
+            if !en_compta.is_empty() {
+                parties.push(format!("réglé en comptabilité, absent de Dokos : {}", en_compta.join(", ")));
+            }
+            let texte = parties.join(" ; ");
             if c.mouvements[m].montant < TOLERANCE {
                 self.actives[m] = false;
                 self.lignes[m].statut = Statut::DejaSaisi;
@@ -849,6 +898,66 @@ impl<'a> Etat<'a> {
             } else {
                 self.lignes[m].notes.push(format!("{texte} ; reste {} disponible", euros(c.mouvements[m].montant)));
             }
+        }
+    }
+
+    /// Règlements de l'extrait (journal REC) : hors du rapprochement, avec le
+    /// virement qu'ils utilisent ; ceux sans virement trouvé sont signalés.
+    fn reglements(&mut self, reglements: &[Reglement]) {
+        let c = self.c;
+        let mut sans_virement = 0;
+        let mut absents_de_dokos = 0;
+        for r in reglements {
+            let m = r.mouvement;
+            self.actives[m] = false;
+            self.lignes[m].statut = Statut::Reglement;
+            let reference = &c.mouvements[m].reference;
+            let facture = if reference.is_empty() { String::new() } else { format!("{reference} : ") };
+            let dokos = match &r.paiement {
+                Some(p) => format!("paiement {p} dans Dokos"),
+                None => {
+                    absents_de_dokos += 1;
+                    "absent de Dokos".to_owned()
+                }
+            };
+            match r.ligne {
+                Some(l) => {
+                    let v = &c.mouvements[l];
+                    let comment = match r.par {
+                        Some(compta::Rattachement::Somme) => ", somme exacte du jour",
+                        _ => "",
+                    };
+                    let piece = format!("{} {}", v.journal, v.piece);
+                    self.lignes[m].notes.push(format!(
+                        "{facture}virement {} du {}{comment} ; {dokos}",
+                        piece.trim(),
+                        date_courte(v.date)
+                    ));
+                }
+                None => {
+                    sans_virement += 1;
+                    self.lignes[m].raisons.push(format!(
+                        "{facture}aucun virement trouvé (nom à {} jours près, ou somme exacte le même jour) ; {dokos}",
+                        compta::ECART_JOURS_MAX
+                    ));
+                }
+            }
+        }
+        if !reglements.is_empty() {
+            self.avertissements.push(format!(
+                "{} règlement(s) déjà passé(s) en comptabilité (journal {}) : la part des virements qu'ils utilisent n'est plus proposée",
+                reglements.len(),
+                compta::JOURNAL_REGLEMENTS
+            ));
+        }
+        if sans_virement > 0 {
+            self.avertissements
+                .push(format!("{sans_virement} règlement(s) de la comptabilité sans virement trouvé : à vérifier"));
+        }
+        if absents_de_dokos > 0 {
+            self.avertissements.push(format!(
+                "{absents_de_dokos} règlement(s) de la comptabilité sans paiement dans Dokos : à saisir dans Dokos"
+            ));
         }
     }
 
@@ -874,13 +983,17 @@ impl<'a> Etat<'a> {
     /// Les lignes de l'autre sens, et celles sans montant, sont ignorées.
     fn choisir_sens(&mut self) {
         let c = self.c;
+        let hors_reglements = |m: &usize| self.lignes[*m].statut != Statut::Reglement;
         let compte = |sens: Sens| {
             (0..c.mouvements.len())
+                .filter(hors_reglements)
                 .filter(|&m| c.mouvements[m].sens == sens)
                 .filter(|&m| (0..c.factures.len()).any(|f| c.nom(m, f) > 0))
                 .count()
         };
-        let lignes = |sens: Sens| c.mouvements.iter().filter(|m| m.sens == sens).count();
+        let lignes = |sens: Sens| {
+            (0..c.mouvements.len()).filter(hors_reglements).filter(|&m| c.mouvements[m].sens == sens).count()
+        };
         let (credit, debit) = (compte(Sens::Credit), compte(Sens::Debit));
         self.sens = match (credit, debit) {
             (0, 0) if lignes(Sens::Credit) == 0 && lignes(Sens::Debit) == 0 => Sens::Inconnu,
@@ -896,7 +1009,7 @@ impl<'a> Etat<'a> {
         };
         let mut ignorees = 0;
         for (m, mouvement) in c.mouvements.iter().enumerate() {
-            if self.lignes[m].statut == Statut::DejaSaisi {
+            if matches!(self.lignes[m].statut, Statut::DejaSaisi | Statut::Reglement) {
                 continue;
             }
             let oppose = mouvement.sens != Sens::Inconnu && self.sens != Sens::Inconnu && mouvement.sens != self.sens;
@@ -1356,6 +1469,7 @@ mod tests {
             journal: "BQ3".into(),
             piece: (400 + numero).to_string(),
             libelle: libelle.into(),
+            reference: String::new(),
             montant,
             sens: Sens::Credit,
         }
@@ -1755,6 +1869,35 @@ mod tests {
             reference: reference.into(),
             brouillon: false,
         }
+    }
+
+    #[test]
+    fn reglements_de_la_comptabilite() {
+        let reglement = |date: &str, facture: &str, montant: f64| Mouvement {
+            journal: "REC".into(),
+            piece: String::new(),
+            reference: facture.into(),
+            sens: Sens::Debit,
+            ..virement(0, date, "Clarisse DELATOUR", montant)
+        };
+        let mouvements = vec![
+            virement(1, "2026-10-11", "VIR MLLE DELATOUR CLARISSE", 446.0),
+            reglement("2026-10-11", "ACC-SINV-1", 142.0),
+            reglement("2026-10-11", "ACC-SINV-2", 162.0),
+        ];
+        let factures =
+            vec![facture("ACC-SINV-2", "Clarisse DELATOUR", 162.0), facture("F-3", "Clarisse DELATOUR", 142.0)];
+        // Le règlement de 142 € est aussi dans Dokos ; celui de 162 € ne l'est pas.
+        let existants = [deja("ACC-PAY-1", "2026-10-11", 142.0, "Clarisse DELATOUR", "")];
+        let r = Rapprochement::calculer_avec(mouvements, factures, None, None, &existants);
+        assert_eq!(statuts(&r), [Statut::Sur, Statut::Reglement, Statut::Reglement]);
+        assert_eq!(factures_de(&r, 0), ["F-3"], "reste 142 € sur le virement");
+        assert_eq!(r.deja[0].iter().map(|s| s.montant).sum::<f64>(), 304.0, "paiement de Dokos compté une fois");
+        assert!(r.lignes[0].notes.iter().any(|n| n.contains("réglé en comptabilité, absent de Dokos")));
+        assert!(r.lignes[1].notes[0].contains("paiement ACC-PAY-1 dans Dokos"), "{:?}", r.lignes[1].notes);
+        assert!(r.factures.iter().all(|f| f.id != "ACC-SINV-2"), "facture réglée en comptabilité écartée");
+        assert!(r.avertissements.iter().any(|a| a.contains("écartée(s) du rapprochement : ACC-SINV-2")));
+        assert_eq!(r.bilan().reglements, 2);
     }
 
     #[test]

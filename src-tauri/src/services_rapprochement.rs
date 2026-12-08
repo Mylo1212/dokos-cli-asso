@@ -236,6 +236,7 @@ fn vue(
             autre_mois: b.autre_mois,
             ignores: b.ignores,
             deja_saisis: b.deja_saisis,
+            reglements: b.reglements,
             modifiees_par_ia: b.modifiees_par_ia,
             factures: r.factures.len(),
             factures_reglees: b.factures_reglees,

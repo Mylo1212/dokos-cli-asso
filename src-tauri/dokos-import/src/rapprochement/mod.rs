@@ -2,6 +2,8 @@
 //! (+ suivi de scolarité, facultatif) → fichier d'import Paiements pré-rempli.
 //!
 //! - [`releve`] : lecture de l'extrait de compte (PDF ou tableur).
+//! - [`compta`] : règlements déjà passés en comptabilité (écritures au débit
+//!   du journal REC dans l'extrait), rattachés aux virements qu'ils utilisent.
 //! - [`existants`] : paiements déjà enregistrés dans Dokos (lignes du relevé
 //!   déjà utilisées, clients déjà réglés par chaque payeur).
 //! - [`factures`] : factures à rapprocher, valeurs toujours reprises de Dokos.
@@ -17,6 +19,7 @@
 //! des contrôles du logiciel ; ce qu'il change reste à vérifier.
 
 pub mod appariement;
+pub mod compta;
 pub mod existants;
 pub mod factures;
 pub mod fichier;

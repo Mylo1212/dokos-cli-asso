@@ -73,6 +73,9 @@ pub struct DejaSaisi {
     pub montant: f64,
     pub nom_client: String,
     pub brouillon: bool,
+    /// Règlement de l'extrait de compte (journal REC) absent de Dokos : `paiement`
+    /// décrit alors l'écriture (« REC du 11/09/2026 »).
+    pub compta: bool,
 }
 
 /// Client déjà réglé par le payeur d'une ligne.
@@ -108,6 +111,17 @@ fn piece_citee(reference: &str) -> Option<(String, String)> {
 
 /// Part de chaque ligne du relevé déjà utilisée par les paiements de Dokos.
 pub fn rattacher(mouvements: &[Mouvement], paiements: &[PaiementExistant]) -> Vec<Vec<DejaSaisi>> {
+    rattacher_hors(mouvements, paiements, &vec![false; mouvements.len()])
+}
+
+/// Comme [`rattacher`], sans jamais utiliser les lignes `exclues` (règlements
+/// de l'extrait de compte : ce ne sont pas des virements reçus).
+pub fn rattacher_hors(
+    mouvements: &[Mouvement],
+    paiements: &[PaiementExistant],
+    exclues: &[bool],
+) -> Vec<Vec<DejaSaisi>> {
+    let exclue = |m: usize| exclues.get(m).copied().unwrap_or(false);
     let mut deja: Vec<Vec<DejaSaisi>> = vec![Vec::new(); mouvements.len()];
     let mut reste: Vec<f64> = mouvements.iter().map(|m| m.montant).collect();
     let mots_mouvements: Vec<Vec<String>> = mouvements.iter().map(|m| mots(&m.libelle)).collect();
@@ -118,6 +132,7 @@ pub fn rattacher(mouvements: &[Mouvement], paiements: &[PaiementExistant]) -> Ve
             montant: p.montant,
             nom_client: p.nom_client.clone(),
             brouillon: p.brouillon,
+            compta: false,
         });
     }
 
@@ -125,7 +140,9 @@ pub fn rattacher(mouvements: &[Mouvement], paiements: &[PaiementExistant]) -> Ve
     let mut restants = Vec::new();
     for p in paiements.iter().filter(|p| p.montant > TOLERANCE) {
         let cible = piece_citee(&p.reference).and_then(|(journal, piece)| {
-            mouvements.iter().position(|m| m.piece == piece && m.journal.to_lowercase() == journal)
+            (0..mouvements.len()).find(|&m| {
+                !exclue(m) && mouvements[m].piece == piece && mouvements[m].journal.to_lowercase() == journal
+            })
         });
         match cible {
             Some(m) => noter(m, p, &mut deja, &mut reste),
@@ -140,7 +157,7 @@ pub fn rattacher(mouvements: &[Mouvement], paiements: &[PaiementExistant]) -> Ve
         let mots_client = mots(&p.nom_client);
         let mut meilleur: Option<((bool, bool, bool, i64), usize)> = None;
         for (m, mouvement) in mouvements.iter().enumerate() {
-            if reste[m] < p.montant - TOLERANCE {
+            if exclue(m) || reste[m] < p.montant - TOLERANCE {
                 continue;
             }
             let ecart = p.date.map_or(0, |d| d.jours_jusqua(mouvement.date).abs());
@@ -229,6 +246,7 @@ mod tests {
             journal: "BQ3".into(),
             piece: piece.into(),
             libelle: libelle.into(),
+            reference: String::new(),
             montant,
             sens: Sens::Credit,
         }

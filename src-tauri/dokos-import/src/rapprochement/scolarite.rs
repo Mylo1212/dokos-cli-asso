@@ -506,6 +506,7 @@ mod tests {
             journal: "BQ3".into(),
             piece: piece.to_string(),
             libelle: libelle.into(),
+            reference: String::new(),
             montant,
             sens: Sens::Debit,
         }

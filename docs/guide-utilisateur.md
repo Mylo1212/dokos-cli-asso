@@ -437,6 +437,20 @@ cette étape.
 
 Le rapprochement suit des **règles fixes**, sans IA :
 
+- les **règlements déjà passés en comptabilité** : dans un extrait du compte
+  de virements, les écritures au débit du journal **REC** (« Clarisse
+  DELATOUR, ACC-SINV-…, 142,00 ») règlent des factures avec une partie d'un
+  virement. Chacune est rattachée au virement qu'elle utilise : par le
+  paiement de Dokos correspondant (même client, même montant, à 7 jours près),
+  sinon par le nom dans le libellé du virement (à 7 jours près), sinon par une
+  somme exacte de règlements du même jour (« Peretti 65 + Delobel 59 » pour
+  « PERETTI 124 »). Le virement n'est plus proposé que pour son reste, et un
+  paiement de Dokos n'est jamais compté deux fois. Ces lignes ont le statut
+  « règlement comptabilisé » ; un règlement sans virement trouvé est à
+  vérifier, et une facture réglée en comptabilité sans paiement dans Dokos est
+  écartée du rapprochement (avertissement). Préférez l'**export Excel** de
+  l'extrait : la colonne Réf. y donne le numéro complet de la facture, que le
+  PDF tronque ;
 - d'abord, les **paiements déjà enregistrés dans Dokos** (brouillons et
   validés) : un paiement dont la référence cite le journal et la pièce du
   relevé (« BQ3 495 … », comme les fichiers préparés ici) utilise cette ligne ;
