@@ -45,6 +45,13 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ### Modifié
 
+- **Export des écritures de dons : écritures de journal seulement.** Du
+  journal `Dons_Adhesions`, le grand livre ne garde que les écritures de
+  journal créées à la validation des reçus fiscaux (5116, 5114 ou 530 →
+  758x). Les écritures de paiement rangées dans ce journal (règlements de
+  factures, débit banque / crédit 4110000) sont écartées et signalées, une
+  phrase par pièce, dans l'appli comme dans la CLI.
+
 - **Rapprochement à partir du grand livre et du suivi.** Le formulaire ne
   demande plus que deux fichiers, obligatoires : le **grand livre** du compte
   des virements (dont les virements BQ… sont les lignes à rapprocher, et les

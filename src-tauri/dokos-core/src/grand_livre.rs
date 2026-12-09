@@ -20,6 +20,11 @@
 //! | LIBELLE | tiers |
 //! | REFINTERNE | numéro de la pièce ; journal de banque (BQ) : facture(s) réglée(s) |
 //!
+//! Dans le journal des dons ([`est_journal_des_dons`]), seules les écritures de
+//! journal ([`TYPE_PIECE_DONS`]), celles que Dokos crée à la validation d'un
+//! reçu fiscal, sont exportées : les autres pièces rangées dans ce journal
+//! (paiements de factures, en 411) sont écartées et signalées.
+//!
 //! Dans le journal de banque ([`est_journal_de_banque`]), et lui seul, REFINTERNE
 //! porte le numéro de la ou des factures (de vente ou d'achat) que la pièce
 //! règle, plutôt que celui du paiement : la ligne de tiers liée à une facture
@@ -105,6 +110,11 @@ const TYPES_DE_TIERS: &[&str] = &["Receivable", "Payable"];
 pub const CODE_JOURNAL_BANQUE: &str = "BQ";
 /// Type Dokos d'un journal de banque, dont REFINTERNE porte les factures réglées.
 pub const TYPE_JOURNAL_BANQUE: &str = "Bank";
+/// Journal des dons de Dokos (code, libellé ou identifiant, casse ignorée).
+pub const JOURNAL_DONS: &str = "Dons_Adhesions";
+/// Seul type de pièce exporté du journal des dons : l'écriture de journal
+/// créée à la validation du reçu fiscal (5116, 5114 ou 530 → 758x).
+pub const TYPE_PIECE_DONS: &str = "Journal Entry";
 /// Pièces liées à des factures : la facture réglée est dans `against_voucher`.
 const TYPES_PIECES_REGLEMENTS: &[&str] = &["Payment Entry", "Journal Entry"];
 /// Documents reportés dans REFINTERNE quand une pièce les règle.
@@ -131,6 +141,13 @@ pub struct Journal {
 /// [`TYPE_JOURNAL_BANQUE`]. Seul journal dont REFINTERNE porte les factures réglées.
 pub fn est_journal_de_banque(journal: &Journal) -> bool {
     journal.journal_code.trim().eq_ignore_ascii_case(CODE_JOURNAL_BANQUE) || journal.type_journal == TYPE_JOURNAL_BANQUE
+}
+
+/// Journal des dons : identifiant, code ou libellé [`JOURNAL_DONS`] (casse ignorée).
+pub fn est_journal_des_dons(journal: &Journal) -> bool {
+    [&journal.id, &journal.journal_code, &journal.journal_name]
+        .iter()
+        .any(|valeur| valeur.trim().eq_ignore_ascii_case(JOURNAL_DONS))
 }
 
 /// Journaux comptables actifs, par code.
@@ -163,6 +180,9 @@ pub struct Ecriture {
     pub party: String,
     #[serde(default, deserialize_with = "texte_ou_vide")]
     pub voucher_no: String,
+    /// Type de la pièce (`Journal Entry`, `Payment Entry`, `Sales Invoice`…).
+    #[serde(default, deserialize_with = "texte_ou_vide")]
+    pub voucher_type: String,
     /// Type du document réglé par la ligne (`Sales Invoice`…), vide sinon.
     #[serde(default, deserialize_with = "texte_ou_vide")]
     pub against_voucher_type: String,
@@ -184,8 +204,17 @@ impl Ecriture {
     }
 }
 
-const CHAMPS_ECRITURE: &[&str] =
-    &["posting_date", "account", "debit", "credit", "party", "voucher_no", "against_voucher_type", "against_voucher"];
+const CHAMPS_ECRITURE: &[&str] = &[
+    "posting_date",
+    "account",
+    "debit",
+    "credit",
+    "party",
+    "voucher_no",
+    "voucher_type",
+    "against_voucher_type",
+    "against_voucher",
+];
 
 /// Lien entre une pièce et une facture qu'elle règle (ligne d'écriture lue pour ce seul lien).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -227,6 +256,26 @@ fn reference(ecriture: &Ecriture, factures: Option<&FacturesParPiece>) -> String
         Some(liste) if !liste.is_empty() => liste.join(SEPARATEUR_FACTURES),
         _ => ecriture.voucher_no.clone(),
     }
+}
+
+/// Journal des dons : garde les écritures de journal ([`TYPE_PIECE_DONS`]) et
+/// signale chaque autre pièce écartée, une phrase par pièce.
+fn garder_ecritures_de_journal(ecritures: Vec<Ecriture>) -> (Vec<Ecriture>, Vec<String>) {
+    let (gardees, autres): (Vec<Ecriture>, Vec<Ecriture>) =
+        ecritures.into_iter().partition(|e| e.voucher_type == TYPE_PIECE_DONS);
+    let pieces: BTreeSet<(String, String)> = autres.into_iter().map(|e| (e.voucher_no, e.voucher_type)).collect();
+    let ecartees = pieces
+        .into_iter()
+        .map(|(piece, type_piece)| {
+            let nature = match type_piece.as_str() {
+                "Payment Entry" => "écriture de paiement",
+                "" => "type inconnu",
+                autre => autre,
+            };
+            format!("pièce {piece} ({nature}) : du journal des dons, seules les écritures de journal sont exportées")
+        })
+        .collect();
+    (gardees, ecartees)
 }
 
 /// Compte du plan comptable : numéro et type, pour les valeurs nettes.
@@ -366,8 +415,12 @@ pub fn lire_grand_livre<T: Transport>(
     if ecritures.len() > ECRITURES_MAX {
         return Err(ErreurExport::Filtre(format!("plus de {ECRITURES_MAX} écritures sur cette période : réduisez-la")));
     }
+    let (ecritures, pieces_ecartees) =
+        if est_journal_des_dons(&fiche) { garder_ecritures_de_journal(ecritures) } else { (ecritures, Vec::new()) };
     let factures = if reglements { Some(lire_factures_reglees(dokos, du, au)?) } else { None };
-    Ok(transformer(&ecritures, &comptes, factures.as_ref()))
+    let mut grand_livre = transformer(&ecritures, &comptes, factures.as_ref());
+    grand_livre.ecartees.extend(pieces_ecartees);
+    Ok(grand_livre)
 }
 
 /// Factures réglées par les paiements et écritures de journal de la période,
@@ -412,6 +465,7 @@ mod tests {
             credit,
             party: tiers.into(),
             voucher_no: piece.into(),
+            voucher_type: String::new(),
             against_voucher_type: String::new(),
             against_voucher: String::new(),
         }
@@ -644,6 +698,52 @@ mod tests {
         }
         assert_eq!(requetes[2].parametre("order_by"), Some("posting_date asc, voucher_no asc, creation asc, name asc"));
         assert!(requetes.iter().all(|r| r.methode == crate::transport::Methode::Get));
+    }
+
+    #[test]
+    fn journal_des_dons_limite_aux_ecritures_de_journal() {
+        let faux = FauxTransport::new();
+        faux.repondre_json(
+            200,
+            &json!({"data": {"name": "Dons_Adhesions", "journal_code": "DON", "type": "Miscellaneous"}}),
+        );
+        faux.repondre_json(200, &json!({"data": []}));
+        faux.repondre_json(
+            200,
+            &json!({"data": [
+                {"posting_date": "2026-11-03", "account": "51160000 - HELLO ASSO - ALA", "debit": 50.0,
+                 "credit": 0.0, "party": null, "voucher_no": "ACC-JV-1", "voucher_type": "Journal Entry"},
+                {"posting_date": "2026-11-03", "account": "75870000 - DONS - ALA", "debit": 0.0,
+                 "credit": 50.0, "party": null, "voucher_no": "ACC-JV-1", "voucher_type": "Journal Entry"},
+                {"posting_date": "2026-11-04", "account": "51140000 - VIREMENTS CLIENTS - ALA", "debit": 30.0,
+                 "credit": 0.0, "party": null, "voucher_no": "ACC-PAY-7", "voucher_type": "Payment Entry"},
+                {"posting_date": "2026-11-04", "account": "4110000 - Clients - ALA", "debit": 0.0,
+                 "credit": 30.0, "party": "Dupont", "voucher_no": "ACC-PAY-7", "voucher_type": "Payment Entry"},
+            ]}),
+        );
+        let gl = lire_grand_livre(&Dokos::new(&faux), "Dons_Adhesions", jour("2026-11-01"), jour("2026-11-30"))
+            .expect("grand livre");
+        let generaux: Vec<u64> = gl.lignes.iter().map(|l| l.general).collect();
+        assert_eq!(generaux, [51_160_000, 75_870_000], "paiement en 411 écarté");
+        assert_eq!((gl.total_debit, gl.total_credit), (50.0, 50.0));
+        assert_eq!(gl.ecartees.len(), 1, "une phrase par pièce : {:?}", gl.ecartees);
+        assert!(gl.ecartees[0].contains("ACC-PAY-7") && gl.ecartees[0].contains("écriture de paiement"));
+        let filtres = faux.requetes()[2].parametre("filters").unwrap_or_default().to_owned();
+        assert!(!filtres.contains("voucher_type"), "filtré après lecture, pour signaler : {filtres}");
+    }
+
+    #[test]
+    fn journal_des_dons_reconnu() {
+        let j = |id: &str, code: &str, nom: &str| Journal {
+            id: id.into(),
+            journal_code: code.into(),
+            journal_name: nom.into(),
+            type_journal: "Miscellaneous".into(),
+        };
+        assert!(est_journal_des_dons(&j("Dons_Adhesions", "", "")));
+        assert!(est_journal_des_dons(&j("DON - ALA", " dons_adhesions ", "")));
+        assert!(est_journal_des_dons(&j("DON - ALA", "DON", "Dons_Adhesions")));
+        assert!(!est_journal_des_dons(&j("BQ - ALA", "BQ", "Banque")));
     }
 
     #[test]

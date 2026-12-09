@@ -302,6 +302,11 @@ Chaque reçu reçoit un état :
 - **Exporter les écritures de dons** ouvre Export › Grand livre pré-rempli :
   journal `Dons_Adhesions`, mois précédent, `REC` dans le fichier, prêt pour
   Cegid Loop. Ajustez la période puis **Créer le fichier Excel**.
+- Du journal `Dons_Adhesions`, l'export ne garde que les **écritures de
+  journal** (celles que Dokos crée à la validation d'un reçu). Les écritures
+  de paiement rangées dans ce journal (règlements de factures, en 411) sont
+  écartées et listées comme « non exportées » : elles relèvent du circuit des
+  factures, pas des reçus.
 
 ## Tutoriel : de Dokos à Cegid Loop
 
