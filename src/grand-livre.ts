@@ -133,7 +133,7 @@ export function creerGrandLivre(): GrandLivre {
     h(
       "p",
       { class: "note" },
-      "Une ligne par écriture, au format d'import : DATE, JOURNAL (VEN ou REC, au choix ci-dessus, le même sur toutes les lignes), GENERAL (numéro du compte), AUXILIAIRE (ERP sur tout compte 411…), DEBIT, CREDIT, LIBELLE (tiers), REFINTERNE (pièce ; journal de banque BQ : la ou les factures réglées). Les écritures annulées et les à-nouveaux sont exclus ; les comptes de tiers sont en valeurs nettes. Lecture seule dans Dokos.",
+      "Une ligne par écriture, au format d'import : DATE, JOURNAL (VEN ou REC, au choix ci-dessus, le même sur toutes les lignes), GENERAL (numéro du compte), AUXILIAIRE (ERP sur tout compte 411…), DEBIT, CREDIT, LIBELLE (tiers ; journal de banque BQ : aussi sur la ligne de banque), REFINTERNE (pièce ; journal de banque BQ : la ou les factures réglées). Les écritures annulées et les à-nouveaux sont exclus ; les comptes de tiers sont en valeurs nettes. Lecture seule dans Dokos.",
     ),
     h("div", { class: "actions" }, exporter),
     resultat,

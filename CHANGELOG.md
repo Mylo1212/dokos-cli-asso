@@ -45,6 +45,11 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ### Modifié
 
+- **Grand livre du journal de banque : nom sur la ligne de banque.** Une
+  ligne sans tiers (5114, banque…) prend dans LIBELLE le tiers de sa pièce
+  (le client de la ligne 411), plusieurs séparés par une virgule. Les autres
+  journaux ne changent pas.
+
 - **Export des écritures de dons : écritures de journal seulement.** Du
   journal `Dons_Adhesions`, le grand livre ne garde que les écritures de
   journal créées à la validation des reçus fiscaux (5116, 5114 ou 530 →
