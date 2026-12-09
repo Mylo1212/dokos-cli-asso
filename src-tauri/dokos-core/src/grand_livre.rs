@@ -17,7 +17,7 @@
 //! | GENERAL | chiffres en tête du compte (`411 - Clients - SLA` → 411) |
 //! | AUXILIAIRE | [`AUXILIAIRE_CLIENTS`] sur tout compte dont le numéro commence par [`COMPTE_CLIENTS`] |
 //! | DEBIT, CREDIT | montants (0 si vide) |
-//! | LIBELLE | tiers ; journal de banque (BQ), ligne sans tiers : le ou les tiers de sa pièce |
+//! | LIBELLE | tiers ; à défaut, sur un compte de classe 7 ou dans le journal de banque (BQ), le ou les tiers de sa pièce |
 //! | REFINTERNE | numéro de la pièce ; journal de banque (BQ) : facture(s) réglée(s) |
 //!
 //! Dans le journal des dons ([`est_journal_des_dons`]), seules les écritures de
@@ -248,12 +248,16 @@ fn tiers_par_piece(ecritures: &[Ecriture]) -> BTreeMap<&str, Vec<&str>> {
     par_piece
 }
 
-/// LIBELLE d'une ligne : son tiers ; dans le journal de banque (`tiers_des_pieces`
-/// présent), une ligne sans tiers (banque…) prend celui ou ceux de sa pièce.
-fn libelle(ecriture: &Ecriture, tiers_des_pieces: Option<&BTreeMap<&str, Vec<&str>>>) -> String {
+/// Racine des comptes de produits, dont la ligne sans tiers prend celui de sa pièce.
+const CLASSE_PRODUITS: &str = "7";
+
+/// LIBELLE d'une ligne : son tiers. Sans tiers, celui ou ceux de sa pièce si
+/// `avec_tiers_de_la_piece` : compte de classe 7 (ligne de produit d'une
+/// facture), ou toute ligne du journal de banque (ligne de banque d'un paiement).
+fn libelle(ecriture: &Ecriture, tiers_des_pieces: &BTreeMap<&str, Vec<&str>>, avec_tiers_de_la_piece: bool) -> String {
     let tiers = ecriture.party.trim();
-    match tiers_des_pieces.and_then(|t| t.get(ecriture.voucher_no.as_str())) {
-        Some(liste) if tiers.is_empty() => liste.join(SEPARATEUR_FACTURES),
+    match tiers_des_pieces.get(ecriture.voucher_no.as_str()) {
+        Some(liste) if tiers.is_empty() && avec_tiers_de_la_piece => liste.join(SEPARATEUR_FACTURES),
         _ => tiers.to_owned(),
     }
 }
@@ -338,7 +342,7 @@ fn montants(ecriture: &Ecriture, compte_de_tiers: bool) -> (f64, f64) {
 /// journal de banque seulement (voir [`reference`]).
 fn transformer(ecritures: &[Ecriture], comptes: &[Compte], factures: Option<&FacturesParPiece>) -> GrandLivre {
     let par_nom: BTreeMap<&str, &Compte> = comptes.iter().map(|c| (c.id.as_str(), c)).collect();
-    let tiers_des_pieces = factures.map(|_| tiers_par_piece(ecritures));
+    let tiers_des_pieces = tiers_par_piece(ecritures);
     let mut lignes = Vec::with_capacity(ecritures.len());
     let mut ecartees = BTreeSet::new();
     let (mut total_debit, mut total_credit) = (0.0, 0.0);
@@ -355,6 +359,7 @@ fn transformer(ecritures: &[Ecriture], comptes: &[Compte], factures: Option<&Fac
         };
         let de_tiers = compte.is_some_and(|c| TYPES_DE_TIERS.contains(&c.account_type.as_str()));
         let (debit, credit) = montants(e, de_tiers);
+        let avec_tiers_de_la_piece = factures.is_some() || general.to_string().starts_with(CLASSE_PRODUITS);
         total_debit += debit;
         total_credit += credit;
         lignes.push(LigneGrandLivre {
@@ -363,7 +368,7 @@ fn transformer(ecritures: &[Ecriture], comptes: &[Compte], factures: Option<&Fac
             auxiliaire: if est_compte_clients(general) { AUXILIAIRE_CLIENTS } else { "" },
             debit,
             credit,
-            libelle: libelle(e, tiers_des_pieces.as_ref()),
+            libelle: libelle(e, &tiers_des_pieces, avec_tiers_de_la_piece),
             reference: reference(e, factures),
         });
     }
@@ -571,6 +576,8 @@ mod tests {
         let clients = &gl.lignes[0];
         assert_eq!((clients.general, clients.auxiliaire), (411, "ERP"));
         assert_eq!(clients.libelle, "Mairie de Crest");
+        assert_eq!(gl.lignes[1].libelle, "Mairie de Crest", "classe 7 : tiers de la pièce");
+        assert_eq!(gl.lignes[2].libelle, "", "TVA : tiers de la ligne seulement");
         assert_eq!(clients.reference, "ACC-SINV-1");
         assert_eq!(clients.date, jour("2026-10-31"));
         assert_eq!((gl.lignes[1].general, gl.lignes[1].auxiliaire, gl.lignes[1].credit), (706, "", 100.0));

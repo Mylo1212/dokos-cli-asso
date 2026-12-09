@@ -243,7 +243,7 @@ feuille, une ligne par écriture, et les colonnes :
 | GENERAL | chiffres en tête du compte (`411 - Clients - SLA` → 411) |
 | AUXILIAIRE | `ERP` sur tout compte clients (numéro commençant par 411 : 411, 4110, 41100000…), vide ailleurs |
 | DEBIT, CREDIT | montants (0 si vide) |
-| LIBELLE | tiers ; journal de banque (BQ) : sur une ligne sans tiers (banque, 5114…), le tiers de la pièce |
+| LIBELLE | tiers ; sur une ligne sans tiers, celui de la pièce pour un compte de classe 7 (produit d'une facture) et, dans le journal de banque (BQ), pour toute ligne (banque, 5114…) |
 | REFINTERNE | numéro de la pièce (document de référence) ; journal de banque (BQ) : numéro de la ou des factures réglées |
 
 Dans le journal de banque (code `BQ`, ou de type Banque dans Dokos), et lui
