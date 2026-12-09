@@ -11,6 +11,11 @@
 //! 3. nom retrouvé, montant différent : affecté au plus le reste dû ;
 //! 4. montant exact sans nom, seul candidat du mois des deux côtés.
 //!
+//! Ces règles disent quel client paie et combien. Pour finir, un virement
+//! règle la facture la plus ancienne : ce que les virements versent à un
+//! client règle ses factures de la plus ancienne à la plus récente, les
+//! virements pris dans l'ordre des dates (lettrage à l'ancienneté).
+//!
 //! Sans suivi, un rapprochement n'est **sûr** que si le nom est dans le
 //! libellé, le montant exact et le virement du mois de la facture. Avec le
 //! suivi, un virement de la famille réparti exactement sur ses factures est
@@ -32,6 +37,7 @@
 //! Nicolas Chartier) ne suffit pas.
 
 use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::compta::{self, Reglement};
 use super::existants::{self, DejaSaisi, PaiementExistant, Payeur};
@@ -414,6 +420,7 @@ impl Rapprochement {
         etat.montants_differents();
         etat.montants_seuls();
         etat.ambiguites();
+        etat.anciennete();
         etat.noter_payeurs();
         let Etat { lignes, sens, avertissements, .. } = etat;
         let n = factures.len();
@@ -675,10 +682,21 @@ impl Rapprochement {
         liste
     }
 
+    /// Refait le lettrage à l'ancienneté, après les corrections de l'IA : ce
+    /// qu'un virement verse à un client règle toujours ses factures de la plus
+    /// ancienne à la plus récente. Signale aussi la part d'un virement restée
+    /// sans facture.
+    pub fn lettrer_a_l_anciennete(&mut self) {
+        let disponibles: Vec<f64> = (0..self.mouvements.len()).map(|m| self.disponible(m)).collect();
+        lettrer_a_l_anciennete(&self.mouvements, &self.factures, &disponibles, &mut self.lignes);
+    }
+
     /// Applique l'avis de l'IA sur la facture `f` s'il passe les contrôles :
     /// virement connu et lié à la famille ou au client, montant disponible,
-    /// pas plus que le reste dû. La proposition du logiciel est remplacée et
-    /// la ligne reste à vérifier. Renvoie vrai si le fichier change.
+    /// pas plus que le reste dû. Un virement qui règle déjà la facture garde
+    /// les autres virements de la facture : seule sa part peut changer. Un
+    /// autre virement remplace la proposition du logiciel. La ligne reste à
+    /// vérifier. Renvoie vrai si le fichier change.
     pub fn appliquer_avis(&mut self, f: usize) -> bool {
         let Some(avis) = self.avis.get(f).cloned().flatten() else { return false };
         let actuelles: Vec<usize> = self.lignes_de(f);
@@ -697,14 +715,40 @@ impl Rapprochement {
         };
         let inchange = match cible {
             None => actuelles.is_empty(),
-            Some((m, montant)) => actuelles == [m] && (self.part(m, f) - montant).abs() < TOLERANCE,
+            Some((m, montant)) => actuelles.contains(&m) && (self.part(m, f) - montant).abs() < TOLERANCE,
         };
         if inchange {
             return false;
         }
-        for m in actuelles {
+        // Virement qui règle déjà la facture, part différente : seule cette part change ; les
+        // autres virements de la facture restent (l'IA n'en cite qu'un).
+        let retirees: Vec<usize> = match cible {
+            Some((m, montant)) if actuelles.contains(&m) => {
+                let autres: f64 = actuelles.iter().filter(|&&n| n != m).map(|&n| self.part(n, f)).sum();
+                if autres + montant > self.factures[f].reste_du + TOLERANCE {
+                    let refus = format!(
+                        "{} et les autres virements de la facture ({}) dépassent le reste dû ({})",
+                        euros(montant),
+                        euros(autres),
+                        euros(self.factures[f].reste_du)
+                    );
+                    if let Some(Some(a)) = self.avis.get_mut(f) {
+                        a.refus = Some(refus);
+                    }
+                    return false;
+                }
+                vec![m]
+            }
+            _ => actuelles,
+        };
+        let corrigee = cible.map(|(m, _)| m);
+        for m in retirees {
             let ligne = &mut self.lignes[m];
             ligne.affectations.retain(|a| a.facture != f);
+            if Some(m) == corrigee {
+                // Même virement, part corrigée : la raison « affecté par l'IA » suit.
+                continue;
+            }
             if ligne.affectations.is_empty() {
                 ligne.statut = Statut::NonRapproche;
                 ligne.raisons.push(format!("{id} : proposition retirée par l'IA"));
@@ -1088,14 +1132,20 @@ impl<'a> Etat<'a> {
                 }
                 self.lignes[m].statut = if raisons.is_empty() { Statut::Sur } else { Statut::AVerifier };
                 self.lignes[m].raisons.extend(raisons);
-            } else if let Some(f) = self.facture_decalee(m, usage, r) {
+            } else if let Some((f, juste)) = self.facture_decalee(m, usage, r) {
                 // Le suivi le note pour un mois déjà réglé (décalage d'un paiement en retard) :
-                // la facture ouverte de la famille du même montant, à vérifier.
-                self.affecter(m, f, c.factures[f].reste_du);
+                // la facture ouverte de la famille du même montant, sinon la plus ancienne du
+                // parent noté, à vérifier.
+                self.affecter(m, f, c.factures[f].reste_du.min(c.mouvements[m].montant));
                 self.lignes[m].statut = Statut::AVerifier;
                 let mois_notes: Vec<String> = usage.iter().map(|&(_, _, mo)| libelle_mois(mo)).collect();
+                let pour = if juste {
+                    "cette facture ouverte de même montant (mois décalé ?)"
+                } else {
+                    "la facture ouverte la plus ancienne de ce parent"
+                };
                 self.lignes[m].raisons.push(format!(
-                    "{} : le suivi note ce virement pour {} ; proposé pour cette facture ouverte de même montant (mois décalé ?)",
+                    "{} : le suivi note ce virement pour {} ; proposé pour {pour}",
                     c.factures[f].id,
                     mois_notes.join(", ")
                 ));
@@ -1122,19 +1172,27 @@ impl<'a> Etat<'a> {
 
     /// Ligne que le suivi attribue à un mois sans facture ouverte (déjà réglé
     /// dans Dokos, ou noté avec un mois de décalage) : la facture ouverte de la
-    /// même famille dont le reste dû égale ce qui reste disponible sur la ligne.
-    fn facture_decalee(&self, m: usize, usage: &[(usize, usize, u8)], r: &ResultatSuivi) -> Option<usize> {
+    /// même famille dont le reste dû égale ce qui reste disponible sur la ligne,
+    /// sinon la plus ancienne du parent noté (le lettrage à l'ancienneté répartit
+    /// ensuite). Le booléen dit si le montant tombe juste.
+    fn facture_decalee(&self, m: usize, usage: &[(usize, usize, u8)], r: &ResultatSuivi) -> Option<(usize, bool)> {
         let c = self.c;
-        let &(fi, _, _) = usage.first()?;
+        let &(fi, parent, _) = usage.first()?;
         let disponible = c.mouvements[m].montant;
         if disponible < TOLERANCE {
             return None;
         }
-        (0..c.factures.len()).find(|&f| {
-            !self.touchee[f]
-                && r.familles_factures.get(f).copied().flatten().is_some_and(|(g, _)| g == fi)
-                && (c.factures[f].reste_du - disponible).abs() < TOLERANCE
-        })
+        let de_la_famille =
+            |f: usize| !self.touchee[f] && r.familles_factures.get(f).copied().flatten().is_some_and(|(g, _)| g == fi);
+        if let Some(f) =
+            (0..c.factures.len()).find(|&f| de_la_famille(f) && (c.factures[f].reste_du - disponible).abs() < TOLERANCE)
+        {
+            return Some((f, true));
+        }
+        (0..c.factures.len())
+            .filter(|&f| de_la_famille(f) && r.familles_factures[f].is_some_and(|(_, p)| p == parent))
+            .min_by_key(|&f| (c.factures[f].date.is_none(), c.factures[f].date, f))
+            .map(|f| (f, false))
     }
 
     /// Virement de la famille réparti sur ses factures (règle 4 du suivi) :
@@ -1394,6 +1452,17 @@ impl<'a> Etat<'a> {
         }
     }
 
+    /// Lettrage à l'ancienneté : le moteur dit qui paie et combien ; ici, pour
+    /// chaque client, ce que ses virements lui versent règle ses factures de la
+    /// plus ancienne à la plus récente, les virements pris dans l'ordre des
+    /// dates. Un virement de 67 € face à un reste de 10 € de septembre et à la
+    /// facture de 67 € de novembre solde septembre et verse 57 € sur novembre.
+    fn anciennete(&mut self) {
+        let c = self.c;
+        let disponibles: Vec<f64> = c.mouvements.iter().map(|m| m.montant).collect();
+        lettrer_a_l_anciennete(c.mouvements, c.factures, &disponibles, &mut self.lignes);
+    }
+
     /// Un rapprochement exact reste à vérifier si un autre virement libre
     /// (même mois, même nom, même montant) pouvait servir.
     fn ambiguites(&mut self) {
@@ -1418,6 +1487,92 @@ impl<'a> Etat<'a> {
             let ligne = &mut self.lignes[m];
             ligne.statut = Statut::AVerifier;
             ligne.raisons.push(format!("{} : autre virement identique possible ({liste})", c.factures[f].id));
+        }
+    }
+}
+
+/// Début de la note du lettrage à l'ancienneté, sur une ligne dont la facture change.
+const NOTE_ANCIENNETE: &str = "lettré à l'ancienneté";
+
+/// Lettrage à l'ancienneté (voir [`Etat::anciennete`]), puis signalement de la
+/// part d'un virement restée sans facture : la ligne passe à vérifier.
+/// `disponibles` : par ligne, ce qui n'est pas déjà dans Dokos.
+fn lettrer_a_l_anciennete(
+    mouvements: &[Mouvement],
+    factures: &[FactureARapprocher],
+    disponibles: &[f64],
+    lignes: &mut [LigneRapprochee],
+) {
+    let mut clients: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (f, facture) in factures.iter().enumerate() {
+        let cle = if facture.client.is_empty() { facture.nom_client.as_str() } else { facture.client.as_str() };
+        clients.entry(cle).or_default().push(f);
+    }
+    for mut du_client_par_date in clients.into_values() {
+        let du_client: BTreeSet<usize> = du_client_par_date.iter().copied().collect();
+        let verse = |ligne: &LigneRapprochee| -> f64 {
+            ligne.affectations.iter().filter(|a| du_client.contains(&a.facture)).map(|a| a.montant).sum()
+        };
+        let mut versements: Vec<usize> = (0..lignes.len()).filter(|&m| verse(&lignes[m]) > TOLERANCE).collect();
+        if versements.is_empty() {
+            continue;
+        }
+        versements.sort_by_key(|&m| (mouvements[m].date, m));
+        du_client_par_date.sort_by_key(|&f| (factures[f].date.is_none(), factures[f].date, f));
+        let mut reste: Vec<f64> = du_client_par_date.iter().map(|&f| factures[f].reste_du).collect();
+        let mut i = 0;
+        for m in versements {
+            let mut montant = arrondi(verse(&lignes[m]));
+            let mut nouvelles = Vec::new();
+            while montant > TOLERANCE && i < du_client_par_date.len() {
+                let part = arrondi(montant.min(reste[i]));
+                if part > TOLERANCE {
+                    nouvelles.push(Affectation { facture: du_client_par_date[i], montant: part });
+                }
+                montant = arrondi(montant - part);
+                reste[i] = arrondi(reste[i] - part);
+                if reste[i] <= TOLERANCE {
+                    i += 1;
+                }
+            }
+            let ligne = &mut lignes[m];
+            let anciennes: Vec<Affectation> =
+                ligne.affectations.iter().filter(|a| du_client.contains(&a.facture)).cloned().collect();
+            if anciennes == nouvelles {
+                continue;
+            }
+            let detail = |v: &[Affectation]| {
+                v.iter().map(|a| format!("{} ({})", factures[a.facture].id, euros(a.montant))).collect::<Vec<_>>()
+            };
+            // Une seule note par ligne : la dernière répartition (après l'IA, s'il y en a une).
+            ligne.notes.retain(|n| !n.starts_with(NOTE_ANCIENNETE));
+            ligne.notes.push(format!(
+                "{NOTE_ANCIENNETE} : {} au lieu de {}",
+                detail(&nouvelles).join(", "),
+                detail(&anciennes).join(", ")
+            ));
+            ligne.affectations.retain(|a| !du_client.contains(&a.facture));
+            ligne.affectations.extend(nouvelles);
+        }
+    }
+    // Part restée sans facture (un mois noté sans facture, une avance…) : jamais en silence.
+    for (m, ligne) in lignes.iter_mut().enumerate() {
+        if ligne.affectations.is_empty() {
+            continue;
+        }
+        let affecte = ligne.montant_affecte();
+        let libre = arrondi(disponibles.get(m).copied().unwrap_or(0.0) - affecte);
+        if libre <= TOLERANCE || ligne.raisons.iter().any(|r| r.contains("non affecté")) {
+            continue;
+        }
+        ligne.raisons.push(format!(
+            "virement de {} pour {} affecté(s) : {} non affecté(s) (avance ?)",
+            euros(disponibles[m]),
+            euros(affecte),
+            euros(libre)
+        ));
+        if ligne.statut == Statut::Sur {
+            ligne.statut = Statut::AVerifier;
         }
     }
 }
@@ -1521,6 +1676,80 @@ mod tests {
 
     fn facture_datee(id: &str, nom: &str, reste: f64, date: &str) -> FactureARapprocher {
         FactureARapprocher { date: Some(jour(date)), ..facture(id, nom, reste) }
+    }
+
+    #[test]
+    fn lettrage_a_l_anciennete() {
+        // 67 € face à un reste de 10 € de septembre et à novembre (67 €) : septembre d'abord.
+        let mouvements = vec![virement(573, "2026-11-11", "VIR MME DUCHIER CELINE", 67.0)];
+        let factures = vec![
+            facture_datee("F-11", "Céline Duchier", 67.0, "2026-11-01"),
+            facture_datee("F-9", "Céline Duchier", 10.0, "2026-09-01"),
+        ];
+        let r = calculer(mouvements, factures);
+        let parts: Vec<(&str, f64)> =
+            r.lignes[0].affectations.iter().map(|a| (r.factures[a.facture].id.as_str(), a.montant)).collect();
+        assert_eq!(parts, [("F-9", 10.0), ("F-11", 57.0)]);
+        assert!(r.lignes[0].notes.iter().any(|n| n.starts_with("lettré à l'ancienneté")), "{:?}", r.lignes[0].notes);
+        assert_eq!(r.statut_facture(0), StatutFacture::Partielle);
+
+        // Deux virements de 91 €, septembre et novembre ouverts : le plus ancien virement règle la plus
+        // ancienne facture.
+        let mouvements = vec![
+            virement(575, "2026-11-13", "VIR M. BENJAMIN MOUGIN", 91.0),
+            virement(431, "2026-09-14", "VIR M. BENJAMIN MOUGIN", 91.0),
+        ];
+        let factures = vec![
+            facture_datee("F-11", "Benjamin Mougin", 91.0, "2026-11-01"),
+            facture_datee("F-9", "Benjamin Mougin", 91.0, "2026-09-01"),
+        ];
+        let r = calculer(mouvements, factures);
+        assert_eq!(factures_de(&r, 1), ["F-9"]);
+        assert_eq!(factures_de(&r, 0), ["F-11"]);
+    }
+
+    #[test]
+    fn avis_de_l_ia_sur_une_facture_reglee_par_deux_virements() {
+        // 81 € et 20 € le même jour, factures de 20 € (septembre) et 81 € (octobre) : à
+        // l'ancienneté, octobre reçoit 61 € du premier virement et 20 € du second.
+        let mouvements = vec![
+            virement(1, "2026-10-12", "VIR GARNIER NADEGE", 81.0),
+            virement(2, "2026-10-12", "VIR GARNIER NADEGE", 20.0),
+        ];
+        let factures = vec![
+            facture_datee("F-9", "Nadège GARNIER", 20.0, "2026-09-01"),
+            facture_datee("F-10", "Nadège GARNIER", 81.0, "2026-10-01"),
+        ];
+        let mut r = calculer(mouvements, factures);
+        assert_eq!((r.part(0, 1), r.part(1, 1)), (61.0, 20.0));
+        // L'IA ne cite qu'un des deux virements, avec sa part : accord, rien ne change.
+        r.noter_avis(1, Some("401"), Some(61.0), "comme le logiciel");
+        assert!(!r.appliquer_avis(1));
+        assert_eq!(r.part(1, 1), 20.0, "l'autre virement reste");
+        // Part corrigée sur ce virement : seule elle change.
+        r.noter_avis(1, Some("401"), Some(50.0), "11 € réglés à part");
+        assert!(r.appliquer_avis(1));
+        assert_eq!((r.part(0, 1), r.part(1, 1)), (50.0, 20.0));
+        assert!(!r.lignes[0].raisons.iter().any(|t| t.contains("retirée")), "{:?}", r.lignes[0].raisons);
+        // Plus que ce que le virement et le reste dû permettent : refusé, l'autre virement reste.
+        r.noter_avis(1, Some("401"), Some(70.0), "trop");
+        assert!(!r.appliquer_avis(1));
+        assert!(r.avis[1].as_ref().is_some_and(|a| a.refus.as_deref().is_some_and(|t| t.contains("dépasse"))));
+        assert_eq!((r.part(0, 1), r.part(1, 1)), (50.0, 20.0));
+    }
+
+    #[test]
+    fn part_restee_libre_signalee() {
+        // 252 € pour novembre et décembre, seule la facture de novembre existe : 126 € libres.
+        let mouvements = vec![virement(1, "2026-11-12", "VIR M BOUCHARD OU MME JACQUELINE", 252.0)];
+        let factures = vec![facture_datee("F-11", "marie lou jacqueline", 126.0, "2026-11-01")];
+        let mut r = calculer(mouvements, factures);
+        assert_eq!(r.part(0, 0), 126.0);
+        assert_eq!(r.lignes[0].statut, Statut::AVerifier);
+        assert!(r.lignes[0].raisons.iter().any(|t| t.contains("126,00 € non affecté")), "{:?}", r.lignes[0].raisons);
+        // Refaire le lettrage (après l'IA) ne double pas la raison.
+        r.lettrer_a_l_anciennete();
+        assert_eq!(r.lignes[0].raisons.iter().filter(|t| t.contains("non affecté")).count(), 1);
     }
 
     #[test]

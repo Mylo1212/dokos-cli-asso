@@ -1,8 +1,9 @@
-// Rapprochement des paiements, dans le panneau de l'assistant : extrait de
-// compte (PDF ou tableur), factures à rapprocher (facultatif : sinon toutes
-// celles à régler dans Dokos) et suivi de scolarité (facultatif, aide à
-// trancher). Rust prépare un fichier d'import « Paiements » à relire ; rien
-// n'est écrit dans Dokos ici. L'import se fait ensuite dans l'onglet Import.
+// Rapprochement des paiements, dans le panneau de l'assistant : grand livre
+// du compte des virements (les lignes à rapprocher, et le contrôle Dokos /
+// comptabilité) et suivi de scolarité, tous deux obligatoires ; les factures
+// sont toutes celles à régler dans Dokos. Rust prépare un fichier d'import
+// « Paiements » à relire ; rien n'est écrit dans Dokos ici. L'import se fait
+// ensuite dans l'onglet Import.
 
 import { api, type ControleCompta, type FactureRapprochee, type ResultatRapprochement } from "./api";
 import { alerte, aujourdhui, bouton, caseACocher, champ, h, lienFichier, occupe, selection } from "./dom";
@@ -90,34 +91,19 @@ function choixFichier(
 
 export function creerRapprochement(): HTMLElement {
   const zone = h("div", { "aria-live": "polite" });
-  const releve = choixFichier(
-    "1. Extrait de compte",
-    "PDF exporté de la comptabilité, ou tableau (date, libellé, montant).",
-    () => api.choisirReleve(),
+  const grandLivre = choixFichier(
+    "1. Grand livre de la comptabilité",
+    "Export du grand livre du compte des virements (CSV ou tableur) : ses virements sont rapprochés des factures à régler dans Dokos, après un contrôle Dokos / comptabilité.",
+    () => api.choisirGrandLivre(),
     zone,
     false,
   );
-  const factures = choixFichier(
-    "2. Factures à rapprocher",
-    "Tableau listant les numéros de facture. Sans fichier : toutes les factures à régler dans Dokos.",
-    () => api.choisirFichier(),
-    zone,
-    true,
-  );
   const suivi = choixFichier(
-    "3. Suivi de scolarité",
-    "Tableau tenu à la main (familles, mois, montants, dates). Aide à trancher entre parents et mois.",
+    "2. Suivi de scolarité",
+    "Tableau tenu à la main (familles, mois, montants, dates). Il tranche entre parents et mois.",
     () => api.choisirFichier(),
     zone,
-    true,
-  );
-
-  const grandLivre = choixFichier(
-    "4. Grand livre de la comptabilité",
-    "Export du grand livre du compte des virements (CSV ou tableur). Contrôle d'abord que Dokos et la comptabilité concordent.",
-    () => api.choisirFichier(),
-    zone,
-    true,
+    false,
   );
 
   const mois = h("select");
@@ -154,17 +140,19 @@ export function creerRapprochement(): HTMLElement {
   const preparer = bouton("Préparer le fichier d'import", "principal", () => lancer());
 
   async function lancer() {
-    const cheminReleve = releve.chemin();
-    if (!cheminReleve) {
-      zone.replaceChildren(alerte("attention", "À compléter", h("p", {}, "Choisissez d'abord l'extrait de compte.")));
+    const cheminGrandLivre = grandLivre.chemin();
+    const cheminSuivi = suivi.chemin();
+    if (!cheminGrandLivre || !cheminSuivi) {
+      const manque = !cheminGrandLivre ? "le grand livre de la comptabilité" : "le suivi de scolarité";
+      zone.replaceChildren(alerte("attention", "À compléter", h("p", {}, `Choisissez d'abord ${manque}.`)));
       return;
     }
     const avecIa = ia.input.checked;
     const etapes: EtapeProgression[] = [
-      { id: "releve", libelle: "Lecture du relevé" },
+      { id: "releve", libelle: "Lecture du grand livre" },
       { id: "factures", libelle: "Factures à régler dans Dokos" },
       { id: "existants", libelle: "Paiements déjà enregistrés" },
-      ...(grandLivre.chemin() ? [{ id: "controle", libelle: "Contrôle Dokos / comptabilité" }] : []),
+      { id: "controle", libelle: "Contrôle Dokos / comptabilité" },
       { id: "appariement", libelle: "Appariement" },
       ...(avecIa ? [{ id: "ia", libelle: "Corrections de l'IA", unite: "facture", ia: true }] : []),
       { id: "fichier", libelle: "Écriture du fichier" },
@@ -183,10 +171,8 @@ export function creerRapprochement(): HTMLElement {
       avecProgression(zone, etapes, { note, actions }, (canal) =>
         api.rapprocherPaiements(
           {
-            releve: cheminReleve,
-            factures: factures.chemin(),
-            suivi: suivi.chemin(),
-            grandLivre: grandLivre.chemin(),
+            grandLivre: cheminGrandLivre,
+            suivi: cheminSuivi,
             mois: mois.value ? Number(mois.value) : null,
             modeDePaiement: mode.value,
             inclureAVerifier: inclure.input.checked,
@@ -206,12 +192,10 @@ export function creerRapprochement(): HTMLElement {
     h(
       "p",
       { class: "note sans-marge" },
-      "Prépare un fichier d'import « Paiements » à partir de l'extrait de compte. Rien n'est enregistré dans Dokos : vous relisez le fichier, puis l'importez.",
+      "Prépare un fichier d'import « Paiements » à partir du grand livre et du suivi de scolarité, pour toutes les factures à régler dans Dokos. Rien n'est enregistré dans Dokos : vous relisez le fichier, puis l'importez.",
     ),
-    releve.racine,
-    factures.racine,
-    suivi.racine,
     grandLivre.racine,
+    suivi.racine,
     h("div", { class: "grille-etroite" }, champ("Mois réglé", mois), champ("Mode de paiement", mode)),
     inclure.label,
     ia.label,

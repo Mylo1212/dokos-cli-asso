@@ -4,11 +4,15 @@
 //!
 //! - [`rattacher`] : un paiement dont la référence porte le journal et la
 //!   pièce du relevé (« BQ3 495 … », comme les fichiers produits ici) va à
-//!   cette ligne. Sinon, à la ligne dont le libellé ressemble à la référence,
+//!   cette ligne ; si cette pièce manque au relevé, qui a pourtant ce journal,
+//!   le virement est ailleurs et le paiement ne prend aucune ligne. Sinon, à
+//!   la ligne dont le libellé ressemble à la référence,
 //!   ou qui cite le client le même jour, dans la limite de ce qu'il reste sur
 //!   la ligne : la même date d'abord, puis la plus proche (7 jours au plus).
 //! - [`carnet`] : pour chaque ligne, les clients que ce payeur (même libellé)
 //!   a déjà réglés. « ANTIA PARADI » paie les factures de Benoît Chauvel.
+
+use std::collections::BTreeSet;
 
 use dokos_core::date::Date;
 use dokos_core::paiement::{PaiementRecu, lister_paiements_recus};
@@ -104,7 +108,7 @@ pub fn meme_payeur(a: &[String], b: &[String]) -> bool {
 }
 
 /// Pièce du relevé citée en tête de référence : « BQ3 495 VIR… » → (« bq3 », « 495 »).
-fn piece_citee(reference: &str) -> Option<(String, String)> {
+pub(crate) fn piece_citee(reference: &str) -> Option<(String, String)> {
     let mut jetons = reference.split_whitespace();
     let journal = jetons.next()?.to_lowercase();
     let piece = jetons.next()?;
@@ -139,16 +143,22 @@ pub fn rattacher_hors(
         });
     }
 
-    // 1. Journal et pièce du relevé cités dans la référence.
+    // 1. Journal et pièce du relevé cités dans la référence. Une pièce citée d'un journal
+    //    présent dans le relevé, mais absente de celui-ci, désigne un virement d'ailleurs
+    //    (grand livre d'un seul compte, autre période) : pas de rattachement par le libellé,
+    //    qui prendrait la place d'un autre virement du même payeur.
+    let journaux: BTreeSet<String> = mouvements.iter().map(|m| m.journal.to_lowercase()).collect();
     let mut restants = Vec::new();
     for p in paiements.iter().filter(|p| p.montant > TOLERANCE) {
-        let cible = piece_citee(&p.reference).and_then(|(journal, piece)| {
+        let citee = piece_citee(&p.reference);
+        let cible = citee.as_ref().and_then(|(journal, piece)| {
             (0..mouvements.len()).find(|&m| {
-                !exclue(m) && mouvements[m].piece == piece && mouvements[m].journal.to_lowercase() == journal
+                !exclue(m) && &mouvements[m].piece == piece && &mouvements[m].journal.to_lowercase() == journal
             })
         });
         match cible {
             Some(m) => noter(m, p, &mut deja, &mut reste),
+            None if citee.is_some_and(|(journal, _)| journaux.contains(&journal)) => {}
             None => restants.push(p),
         }
     }
@@ -297,6 +307,9 @@ mod tests {
             paiement("P-7", "2026-09-10", 158.0, "Julie Lacombe", "VIR INST M OU MME LACOMBE THIB"),
             // Même jour, libellés presque identiques : le montant exact départage.
             paiement("P-8", "2026-10-20", 20.0, "Hadrien Petit", "VIR M PETIT OU MME MARCHAL"),
+            // Pièce BQ3 citée, absente du relevé (virement d'un autre compte) : ni la ligne 507
+            // du même payeur ni aucune autre, malgré le libellé et la date.
+            paiement("P-9", "2026-10-20", 130.0, "Hadrien Petit", "BQ3 506 VIR INST M PETIT OU MME MARCHA"),
         ];
         let deja = rattacher(&releve, &paiements);
         assert_eq!(

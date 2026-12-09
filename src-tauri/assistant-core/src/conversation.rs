@@ -290,7 +290,8 @@ Cegid Loop, les étapes d'une démarche, ce qui est créé dans Dokos et dans qu
 proposer d'en remplir le formulaire.\n\
 Onglets de l'application :\n{onglets}\n\
 Le panneau de l'assistant a aussi un mode Aide (le guide, consultable sans IA) et un mode Rapprochement \
-(extrait de compte + factures à régler + suivi facultatif → fichier d'import des paiements, à relire puis \
+(grand livre de la comptabilité + suivi de scolarité, pour toutes les factures à régler → fichier d'import des \
+paiements, à relire puis \
 importer dans Import › Paiements).\n\
 Règles :\n\
 - Réponds uniquement par un objet JSON conforme au schéma ci-dessous, sans aucun texte autour.\n\

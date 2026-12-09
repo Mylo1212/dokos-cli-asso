@@ -26,8 +26,8 @@ pub const SERVICE_TROUSSEAU: &str = "dokos-cli-asso";
 const VARIABLE_CHEMIN: &str = "DOKOS_CONFIG";
 /// Entrée du trousseau pour la clé Open WebUI.
 const UTILISATEUR_IA: &str = "openwebui";
-/// Une réponse du modèle local peut prendre plus d'une minute.
-const DELAI_IA: Duration = Duration::from_secs(180);
+/// Une réponse du modèle local peut prendre plusieurs minutes (raisonnement long).
+const DELAI_IA: Duration = Duration::from_secs(300);
 
 /// Domaine d'usage, chacun avec son utilisateur API dans Dokos.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

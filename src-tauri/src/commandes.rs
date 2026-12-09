@@ -558,13 +558,13 @@ pub async fn creer_import(
 
 // --- Rapprochement des paiements ------------------------------------------------
 
-/// Extrait de compte : PDF, Excel ou CSV.
+/// Grand livre du compte des virements, exporté de la comptabilité : CSV ou tableur.
 #[tauri::command]
-pub async fn choisir_releve() -> Resultat<Option<String>> {
+pub async fn choisir_grand_livre() -> Resultat<Option<String>> {
     bloquant(|| {
         let dialogue = rfd::AsyncFileDialog::new()
-            .set_title("Extrait de compte")
-            .add_filter("Extraits de compte", &["pdf", "xlsx", "xls", "ods", "csv"]);
+            .set_title("Grand livre de la comptabilité")
+            .add_filter("Grand livre", &["csv", "xlsx", "xls", "ods"]);
         let choisi = tauri::async_runtime::block_on(dialogue.pick_file());
         Ok(choisi.map(|f| f.path().display().to_string()))
     })

@@ -1,6 +1,7 @@
-//! Rapprochement des paiements : extrait de compte + factures à régler (+ suivi
-//! de scolarité) → fichier d'import « Paiements » pré-rempli, à relire puis à
-//! importer. Dokos n'est que lu ; rien n'y est écrit ici.
+//! Rapprochement des paiements : grand livre du compte des virements + suivi
+//! de scolarité + toutes les factures à régler de Dokos → fichier d'import
+//! « Paiements » pré-rempli, à relire puis à importer. Dokos n'est que lu ;
+//! rien n'y est écrit ici.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,7 +14,7 @@ use dokos_import::modele::ContexteModele;
 use dokos_import::rapprochement::controle::{self, GenreConstat};
 use dokos_import::rapprochement::fichier::{self, Options};
 use dokos_import::rapprochement::{Rapprochement, StatutFacture, existants, factures, lire_releve, lire_suivi};
-use dokos_import::{Cas, Referentiel, lire_fichier};
+use dokos_import::{Cas, Referentiel};
 
 use crate::erreurs::{ErreurVue, erreur as texte};
 use crate::services::Resultat;
@@ -36,10 +37,6 @@ pub fn arreter_corrections_ia() {
 
 fn arret_demande() -> bool {
     ARRET_IA.load(Ordering::SeqCst)
-}
-
-fn chemin(texte: &Option<String>) -> Option<&Path> {
-    texte.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(Path::new)
 }
 
 /// Fichier libre `paiements-AAAA-MM-JJ.xlsx`, `…-2.xlsx`, `…-3.xlsx`…
@@ -67,37 +64,30 @@ pub fn rapprocher<D: Transport, I: Transport>(
     if mode.is_empty() {
         return Err(ErreurVue::validation("choisissez le mode de paiement des virements"));
     }
-    let releve_chemin = Path::new(demande.releve.trim());
-    if releve_chemin.as_os_str().is_empty() {
-        return Err(ErreurVue::validation("choisissez d'abord l'extrait de compte"));
+    let grand_livre = Path::new(demande.grand_livre.trim());
+    if grand_livre.as_os_str().is_empty() {
+        return Err(ErreurVue::validation("choisissez d'abord le grand livre de la comptabilité"));
     }
+    let suivi_chemin = Path::new(demande.suivi.trim());
+    if suivi_chemin.as_os_str().is_empty() {
+        return Err(ErreurVue::validation("choisissez le suivi de scolarité"));
+    }
+    // Les lignes à rapprocher sont celles du grand livre : virements de la banque (BQ…) et
+    // règlements déjà passés en comptabilité (REC), lus comme un extrait de compte.
     progression(ProgressionVue::etape("releve"));
-    let releve = lire_releve(releve_chemin).map_err(texte)?;
+    let gl = controle::lire_grand_livre(grand_livre).map_err(texte)?;
+    let releve = lire_releve(grand_livre).map_err(texte)?;
     avertissements.extend(releve.avertissements);
 
     progression(ProgressionVue::etape("factures"));
     let referentiel = Referentiel::lire(dokos, Cas::Paiements).map_err(texte)?;
-    let a_rapprocher = match chemin(&demande.factures) {
-        Some(p) => {
-            let (liste, remarques) =
-                factures::du_fichier(&lire_fichier(p).map_err(texte)?, &referentiel.factures_a_regler)
-                    .map_err(texte)?;
-            avertissements.extend(remarques);
-            liste
-        }
-        None => factures::toutes(&referentiel.factures_a_regler),
-    };
+    let a_rapprocher = factures::toutes(&referentiel.factures_a_regler);
     if a_rapprocher.is_empty() {
         return Err(ErreurVue::validation("aucune facture à régler dans Dokos : rien à rapprocher"));
     }
-    let suivi = match chemin(&demande.suivi) {
-        Some(p) => {
-            let suivi = lire_suivi(p).map_err(texte)?;
-            avertissements.extend(suivi.avertissements.iter().cloned());
-            Some(suivi)
-        }
-        None => None,
-    };
+    let suivi = lire_suivi(suivi_chemin).map_err(texte)?;
+    avertissements.extend(suivi.avertissements.iter().cloned());
+
     // Paiements déjà dans Dokos : sans eux, une ligne déjà importée serait proposée à nouveau.
     progression(ProgressionVue::etape("existants"));
     let existants = match existants::lire(dokos, &releve.mouvements) {
@@ -111,20 +101,13 @@ pub fn rapprocher<D: Transport, I: Transport>(
         }
     };
 
-    // D'abord, le contrôle Dokos / comptabilité : ce que dit le grand livre face à Dokos et au relevé.
-    let controle = match chemin(&demande.grand_livre) {
-        Some(p) => {
-            progression(ProgressionVue::etape("controle"));
-            let gl = controle::lire_grand_livre(p).map_err(texte)?;
-            let toutes = factures::toutes(&referentiel.factures_a_regler);
-            Some(controle::controler(&gl, &existants, &releve.mouvements, &toutes))
-        }
-        None => None,
-    };
+    // D'abord, le contrôle Dokos / comptabilité : ce que dit le grand livre face à Dokos.
+    progression(ProgressionVue::etape("controle"));
+    let controle = controle::controler(&gl, &existants, &releve.mouvements, &a_rapprocher);
 
     progression(ProgressionVue::etape("appariement"));
-    let mut r = Rapprochement::calculer_avec(releve.mouvements, a_rapprocher, suivi, demande.mois, &existants);
-    r.controle = controle;
+    let mut r = Rapprochement::calculer_avec(releve.mouvements, a_rapprocher, Some(suivi), demande.mois, &existants);
+    r.controle = Some(controle);
     let brouillons: Vec<&str> = r.deja.iter().flatten().filter(|s| s.brouillon).map(|s| s.paiement.as_str()).collect();
     if !brouillons.is_empty() {
         avertissements.push(format!(
@@ -169,6 +152,8 @@ pub fn rapprocher<D: Transport, I: Transport>(
             }
         }
     }
+    // Après les corrections de l'IA, la facture réglée suit toujours l'ancienneté.
+    r.lettrer_a_l_anciennete();
     // Dans le fichier aussi : sans cela, une IA muette passe inaperçue.
     r.avertissements.extend(avertissements);
     let avertissements: Vec<String> = r.avertissements.clone();
@@ -294,12 +279,10 @@ mod tests {
 
     use super::*;
 
-    fn demande(releve: &Path) -> DemandeRapprochement {
+    fn demande(grand_livre: &Path, suivi: &Path) -> DemandeRapprochement {
         DemandeRapprochement {
-            releve: releve.display().to_string(),
-            factures: None,
-            suivi: Some("  ".into()),
-            grand_livre: None,
+            grand_livre: grand_livre.display().to_string(),
+            suivi: suivi.display().to_string(),
             mois: None,
             mode_de_paiement: "Virement".into(),
             inclure_a_verifier: true,
@@ -308,16 +291,26 @@ mod tests {
     }
 
     #[test]
-    fn fichier_prepare_depuis_un_releve_csv() {
+    fn fichier_prepare_depuis_le_grand_livre() {
         let dossier = std::env::temp_dir().join(format!("dokos-asso-rapprochement-{}", std::process::id()));
         std::fs::create_dir_all(&dossier).expect("dossier");
-        let releve = dossier.join("releve.csv");
+        let grand_livre = dossier.join("grand-livre.csv");
         std::fs::write(
-            &releve,
-            "Date;Pièce;Libellé;Crédit\n12/10/2026;495;VIR GARNIER NADEGE;81,00\n13/10/2026;496;VIR INCONNU;5\n\
-             14/10/2026;497;VIR GARNIER NADEGE;81,00\n",
+            &grand_livre,
+            "Compte;Journal;Date;Piece;Libelle;RefLibelle;Reference;Debit;Credit;Solde\n\
+             51140000;BQ3;12/10/2026;495;VIR GARNIER NADEGE;VIREMENTS CLIENTS;;0;81;-81\n\
+             51140000;BQ3;13/10/2026;496;VIR INCONNU;VIREMENTS CLIENTS;;0;5;-86\n\
+             51140000;BQ3;14/10/2026;497;VIR GARNIER NADEGE;VIREMENTS CLIENTS;;0;81;-167\n",
         )
-        .expect("relevé");
+        .expect("grand livre");
+        // Suivi : octobre de Mme Garnier, reçu le 12/10.
+        let suivi = dossier.join("suivi.csv");
+        std::fs::write(
+            &suivi,
+            "Prénom enfant;Niveau;Prénom et nom parent;;Frais scolarité;Adhésion;Date;Octobre;Date\n\
+             Lilou;CE1;Nadège;GARNIER;81;;;81;12/10/2026\n",
+        )
+        .expect("suivi");
 
         let faux = FauxTransport::new();
         // Référentiel des paiements : factures à régler, puis modes de paiement.
@@ -337,7 +330,7 @@ mod tests {
         let vue = rapprocher(
             &Dokos::new(&faux),
             None::<&OpenWebUi<&FauxTransport>>,
-            &demande(&releve),
+            &demande(&grand_livre, &suivi),
             "https://d.test",
             None,
             &dossier,

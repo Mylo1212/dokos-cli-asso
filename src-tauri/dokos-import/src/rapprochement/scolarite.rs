@@ -149,6 +149,7 @@ pub fn rapprocher(
             let mut reste = if lien.approx { libre } else { s.montant.min(libre) };
             // D'abord la facture du parent qui a payé, puis celle de l'autre parent s'il n'a rien payé ;
             // dans chacune, celle dont le reste dû égale le montant noté passe avant un vieux reste.
+            // Quelle facture du client est réglée : le lettrage à l'ancienneté, à la fin du moteur.
             let mut cibles: Vec<(bool, bool, usize)> = de_la_famille
                 .iter()
                 .filter_map(|&fa| {
@@ -383,6 +384,28 @@ fn associer(famille: &Famille, virements: &[usize], mouvements: &[Mouvement]) ->
             for &i in &s {
                 liens[i] = Some(Lien { mouvement: *m, approx: true });
             }
+        } else if v.len() <= VIREMENTS_PAR_DATE_MAX {
+            // Pas de couverture d'ensemble (un virement du jour est dans un autre compte, ou
+            // déjà absent du relevé) : parent par parent, les virements dont la somme tombe juste,
+            // les siens d'abord.
+            let mut pris: BTreeSet<usize> = BTreeSet::new();
+            let parents: BTreeSet<usize> = s.iter().map(|&i| montants[i].parent).collect();
+            for p in parents {
+                let sp: Vec<usize> = s.iter().copied().filter(|&i| montants[i].parent == p).collect();
+                let nom = famille.parents.get(p).map(|parent| mots(&parent.nom)).unwrap_or_default();
+                let sien = |m: usize| !nom.is_empty() && mots_retrouves(&nom, &mots(&mouvements[m].libelle)) > 0;
+                let libres: Vec<usize> = v.iter().copied().filter(|m| !pris.contains(m)).collect();
+                let siens: Vec<usize> = libres.iter().copied().filter(|&m| sien(m)).collect();
+                for candidats in [siens, libres] {
+                    if let Some(c) = couverture_partielle(montants, &sp, &candidats, mouvements) {
+                        for (i, m) in c {
+                            liens[i] = Some(Lien { mouvement: m, approx: false });
+                            pris.insert(m);
+                        }
+                        break;
+                    }
+                }
+            }
         }
     }
     // Dates saisies avec un décalage.
@@ -410,6 +433,21 @@ fn associer(famille: &Famille, virements: &[usize], mouvements: &[Mouvement]) ->
         }
     }
     liens
+}
+
+/// Le moins de virements parmi `v` (trois au plus) qui couvrent exactement les montants `s`.
+fn couverture_partielle(
+    montants: &[MontantSuivi],
+    s: &[usize],
+    v: &[usize],
+    mouvements: &[Mouvement],
+) -> Option<Vec<(usize, usize)>> {
+    (1..=v.len().min(3)).find_map(|taille| {
+        combinaisons(v.len(), taille).into_iter().find_map(|choix| {
+            let sous: Vec<usize> = choix.iter().map(|&i| v[i]).collect();
+            couvrir(montants, s, &sous, mouvements)
+        })
+    })
 }
 
 /// Clé de tri des montants du suivi : (mois, parent) ou (parent, mois).
@@ -746,6 +784,39 @@ mod tests {
         let r = calculer(&mouvements, &[None], &factures, &familles, 11, "2026-11-18");
         assert_eq!(proposition(&r, &mouvements, 0), None);
         assert_eq!(proposition(&r, &mouvements, 1), Some(("573".into(), 67.0)));
+    }
+
+    #[test]
+    fn un_virement_du_jour_dans_un_autre_compte() {
+        // Le 13/11, le suivi note 10 + 73 × 3 € pour Mme Bussi et 91 € pour M. Mougin ; le virement
+        // de 73 € de Mme Bussi manque (rangé dans un autre compte) : les 91 € de M. Mougin restent
+        // associés à son virement, qui règle sa facture la plus ancienne.
+        let familles = [famille(
+            "Marceau",
+            &[("Clémence", "BUSSI"), ("Benjamin", "MOUGIN")],
+            &[
+                (0, 0, 10.0, "2026-11-13"),
+                (0, 9, 73.0, "2026-11-13"),
+                (0, 10, 73.0, "2026-11-13"),
+                (0, 11, 73.0, "2026-11-13"),
+                (1, 11, 91.0, "2026-11-13"),
+            ],
+        )];
+        let mouvements = [
+            virement(575, "2026-11-13", "VIR M. BENJAMIN MOUGIN", 91.0),
+            virement(576, "2026-11-13", "VIR INST MME CLEMENCE BUSSI", 83.0),
+            virement(578, "2026-11-13", "VIR INST MME CLEMENCE BUSSI", 73.0),
+        ];
+        let factures = [
+            facture_du("F-9", "Benjamin Mougin", 91.0, "2026-09-01"),
+            facture_du("F-11", "Benjamin Mougin", 91.0, "2026-11-01"),
+            facture_du("F-B", "Clémence Bussi", 83.0, "2026-09-01"),
+            facture_du("F-B11", "Clémence Bussi", 73.0, "2026-11-01"),
+        ];
+        let r = calculer(&mouvements, &[None, None, None], &factures, &familles, 11, "2026-11-18");
+        assert_eq!(r.liens[0][4], Some(Lien { mouvement: 0, approx: false }));
+        assert_eq!(proposition(&r, &mouvements, 0), Some(("575".into(), 91.0)));
+        assert_eq!(proposition(&r, &mouvements, 1), None);
     }
 
     #[test]

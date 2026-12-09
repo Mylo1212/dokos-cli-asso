@@ -447,11 +447,10 @@ export interface FormulaireVue {
 }
 
 export interface DemandeRapprochement {
-  releve: string;
-  factures: string | null;
-  suivi: string | null;
-  /** Export du grand livre (virements et règlements REC) : contrôle Dokos / comptabilité. */
-  grandLivre: string | null;
+  /** Export du grand livre du compte des virements : lignes à rapprocher et contrôle Dokos / comptabilité. */
+  grandLivre: string;
+  /** Suivi de scolarité. Les factures rapprochées sont toutes celles à régler dans Dokos. */
+  suivi: string;
   /** Mois réglé (1 à 12) ; null : celui de la plupart des factures. */
   mois: number | null;
   modeDePaiement: string;
@@ -587,7 +586,7 @@ export const api = {
   casImport: () => invoke<CasVue[]>("cas_import"),
   genererModele: (casNom: string) => invoke<string>("generer_modele", { casNom }),
   choisirFichier: () => invoke<string | null>("choisir_fichier"),
-  choisirReleve: () => invoke<string | null>("choisir_releve"),
+  choisirGrandLivre: () => invoke<string | null>("choisir_grand_livre"),
   modesDePaiement: () => invoke<string[]>("modes_de_paiement"),
   rapprocherPaiements: (demande: DemandeRapprochement, aujourdhui: string, progression: Channel<ProgressionVue>) =>
     invoke<ResultatRapprochement>("rapprocher_paiements", { demande, aujourdhui, progression }),

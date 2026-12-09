@@ -43,7 +43,52 @@ construction des installateurs (voir `.github/workflows/release.yml`).
   « Arrêter l'IA » arrête les corrections entre deux factures ; le fichier est
   préparé avec celles déjà faites, et l'avertissement le signale.
 
+### Modifié
+
+- **Rapprochement à partir du grand livre et du suivi.** Le formulaire ne
+  demande plus que deux fichiers, obligatoires : le **grand livre** du compte
+  des virements (dont les virements BQ… sont les lignes à rapprocher, et les
+  règlements REC ceux déjà passés en comptabilité) à la place de l'extrait de
+  compte, et le **suivi de scolarité**. Le contrôle Dokos / comptabilité est
+  donc toujours fait. Le fichier « Factures à rapprocher » disparaît : toutes
+  les factures à régler de Dokos sont rapprochées.
+
+- **Un virement règle la facture la plus ancienne.** Le moteur décide toujours
+  quel client paie et combien ; ce que ses virements lui versent règle ensuite
+  ses factures de la plus ancienne à la plus récente, les virements pris dans
+  l'ordre des dates (lettrage à l'ancienneté). « DUCHIER 67 € » solde le reste
+  de 10 € de septembre et verse 57 € sur novembre ; le virement de septembre de
+  M. Mougin règle septembre, celui de novembre règle novembre. La ligne porte
+  la note « lettré à l'ancienneté » quand la facture change. Un virement que
+  le suivi attribue à un mois déjà réglé, sans facture du même montant, va à
+  la plus ancienne facture ouverte du parent noté (à vérifier). Le lettrage
+  est refait après les corrections de l'IA, et la part d'un virement restée
+  sans facture (mois noté sans facture, avance) est signalée : la ligne est à
+  vérifier.
+- **Corrections de l'IA sur une facture réglée par plusieurs virements** :
+  l'IA ne cite qu'un virement ; s'il règle déjà la facture, les autres restent
+  (seule sa part peut changer). Auparavant, le virement de 20 € de M.
+  Lacharnay était retiré de la facture de novembre et restait non rapproché.
+- **Délai de réponse de l'IA porté à 5 minutes** (au lieu de 3). Mesuré sur les
+  dossiers réels du rapprochement, le modèle local met de 9 s à plus de 2 min
+  selon la longueur de son raisonnement ; au-delà de 3 min, l'appel échouait
+  et arrêtait les corrections.
+
 ### Corrigé
+
+- **Paiements de Dokos dont le virement est ailleurs** : un paiement dont la
+  référence cite une pièce (« BQ3 538 … ») absente du grand livre ne prend
+  plus, par son libellé, la place d'un autre virement du même payeur ; le
+  contrôle le compte parmi les virements rangés dans un autre compte, au lieu
+  d'un « paiement absent de la comptabilité », comme un paiement qu'aucun
+  virement du grand livre n'explique. Sur le grand livre réel du compte
+  51140000 : 2 constats au lieu de 69.
+
+- **Suivi de scolarité, un virement du jour manquant** : quand les virements
+  d'une date ne couvrent pas tous les montants notés ce jour-là (l'un est dans
+  un autre compte), les montants sont associés parent par parent. Les 91 € de
+  M. Mougin du 13/11 restent liés à son virement, même sans le virement de
+  73 € de Mme Bussi du même jour.
 
 - **Rapprochement, deux virements et deux factures du même montant** : chaque
   virement va à la facture la plus proche en date (l'écart total le plus
@@ -52,9 +97,7 @@ construction des installateurs (voir `.github/workflows/release.yml`).
   Seulement entre virements qui peuvent régler l'une et l'autre facture (même
   client, nom aussi bien reconnu) ; le suivi de scolarité n'est pas concerné.
 
-- **Suivi de scolarité** : le montant noté règle d'abord la facture du parent
-  dont le reste dû lui est égal, avant un vieux reste (« DUCHIER 67 € » ne paie
-  plus 10 € d'adhésion et 57 € de novembre). Un virement que le suivi attribue
+- **Suivi de scolarité** : un virement que le suivi attribue
   à un mois déjà réglé (paiement en retard, mois décalé) est proposé, à
   vérifier, pour la facture ouverte de la famille du même montant.
 

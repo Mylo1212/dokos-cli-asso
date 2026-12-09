@@ -88,7 +88,7 @@ const palette = creerPalette({
       libelle: "Rapprocher des paiements",
       groupe: "Assistant",
       icone: "valider",
-      mots: "rapprochement releve extrait de compte banque virements reglements scolarite suivi import paiements",
+      mots: "rapprochement grand livre comptabilite releve banque virements reglements scolarite suivi import paiements",
       action: () => chat.ouvrir("rapprochement"),
     },
     {

@@ -26,7 +26,7 @@ Open WebUI : commencez par une instance de test.
 | **Dons** | Reçus fiscaux à valider, avec leur état : prêt (HelloAsso avec référence de transaction), à vérifier sur Cegid Loop (virement, chèque), à vérifier, ne pas valider (paiement non abouti, validation qui échouerait). Lien vers Dokos pour valider ; export des écritures de dons (journal Dons_Adhesions, REC) pour Cegid Loop. Lecture seule. |
 | **Tutoriel** | Pourquoi tout passe par Excel entre Dokos et Cegid Loop : schéma avec Excel au centre, circuit du mois (rapprochement bancaire, factures, compte d'attente 511X, rapprochement des paiements, grand livre, lettrage), avant/après, et une facture suivie de bout en bout (modèle rempli → validation dans Dokos → lignes du grand livre VEN ou REC → import dans Cegid Loop), avec un bouton vers chaque onglet. |
 | **Accueil**, **Réglages** | Tableau de bord ; adresse de Dokos et clés API. |
-| **Assistant** (barre en bas, qui se déplie) | Trois modes : **Discussion** (Open WebUI : explique le logiciel, pré-remplit Ventes, Export, Import, Grand livre et un nouvel article), **Aide** (le guide, sans IA) et **Rapprochement** (extrait de compte PDF + factures + suivi de scolarité → fichier d'import Paiements à relire). |
+| **Assistant** (barre en bas, qui se déplie) | Trois modes : **Discussion** (Open WebUI : explique le logiciel, pré-remplit Ventes, Export, Import, Grand livre et un nouvel article), **Aide** (le guide, sans IA) et **Rapprochement** (grand livre de la comptabilité + suivi de scolarité → fichier d'import Paiements à relire). |
 
 Guide complet : `docs/guide-utilisateur.md`. Droits des utilisateurs API :
 `docs/utilisateurs-api.md`.
@@ -101,9 +101,8 @@ Une barre **Assistant**, en bas de chaque onglet, se déplie en feuille et a tro
   d'habitude. Sa référence est `docs/guide-utilisateur.md`, joint à la
   compilation ; il ne voit pas les données de Dokos. Il ne remplit jamais de prix.
 - **Aide** : le même guide, en sections repliables avec recherche, sans IA.
-- **Rapprochement** : extrait de compte (PDF ou tableau) + factures à
-  rapprocher (facultatif : sinon toutes celles à régler) + suivi de scolarité
-  (facultatif) → `Documents\Dokos\rapprochements\paiements-<date>.xlsx`, le
+- **Rapprochement** : grand livre du compte des virements (CSV ou tableau) +
+  suivi de scolarité, pour toutes les factures à régler de Dokos → `Documents\Dokos\rapprochements\paiements-<date>.xlsx`, le
   modèle Paiements rempli (lignes à vérifier en orange) et une feuille
   « Rapprochement ». Des règles fixes rapprochent ; l'IA, si on le demande,
   corrige les factures à vérifier après des contrôles automatiques (lignes

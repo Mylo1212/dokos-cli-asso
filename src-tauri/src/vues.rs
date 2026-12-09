@@ -612,17 +612,12 @@ pub struct FormulaireVue {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DemandeRapprochement {
-    /// Extrait de compte (PDF, Excel ou CSV).
-    pub releve: String,
-    /// Factures à rapprocher (export de Dokos) ; aucun : toutes les factures à régler.
-    #[serde(default)]
-    pub factures: Option<String>,
-    /// Suivi de scolarité, facultatif.
-    #[serde(default)]
-    pub suivi: Option<String>,
-    /// Export du grand livre (virements et règlements REC), facultatif : contrôle Dokos / comptabilité.
-    #[serde(default)]
-    pub grand_livre: Option<String>,
+    /// Export du grand livre du compte des virements (CSV ou tableur) : les
+    /// virements de la banque (journal BQ…) sont les lignes à rapprocher, les
+    /// règlements REC servent au contrôle Dokos / comptabilité.
+    pub grand_livre: String,
+    /// Suivi de scolarité. Les factures rapprochées sont toutes celles à régler dans Dokos.
+    pub suivi: String,
     /// Mois réglé (1 à 12) ; aucun : celui de la plupart des factures.
     #[serde(default)]
     pub mois: Option<u8>,

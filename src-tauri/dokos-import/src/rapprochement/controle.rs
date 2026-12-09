@@ -297,9 +297,17 @@ pub fn controler(
     }
 
     // 2. Paiements validés de Dokos, sur un compte du grand livre et dans sa période, sans règlement REC.
-    //    Un paiement dont le virement (ligne du relevé) n'est pas au grand livre est rangé par la
-    //    comptabilité dans un autre compte : il n'est pas contrôlé ici.
+    //    Un paiement dont le virement (pièce citée, ou ligne du relevé) n'est pas au grand livre,
+    //    ou qu'aucune ligne n'explique, est rangé par la comptabilité dans un autre compte : il
+    //    n'est pas contrôlé ici.
     let pieces_du_grand_livre: BTreeSet<&str> = gl.virements.iter().map(|v| v.piece.as_str()).collect();
+    let journaux_du_grand_livre: BTreeSet<String> = gl.virements.iter().map(|v| v.journal.to_lowercase()).collect();
+    // Pièce citée dans la référence du paiement (« BQ3 538 … »), d'un journal du grand livre.
+    let piece_citee = |p: &PaiementExistant| {
+        existants::piece_citee(&p.reference)
+            .filter(|(journal, _)| journaux_du_grand_livre.contains(journal))
+            .map(|(_, piece)| piece)
+    };
     let mut piece_du_paiement: BTreeMap<&str, &str> = BTreeMap::new();
     let rattaches = existants::rattacher(mouvements, paiements);
     for (m, utilises) in rattaches.iter().enumerate() {
@@ -316,7 +324,13 @@ pub fn controler(
             if pris[j] || p.brouillon || !dans_la_periode || !meme_compte {
                 continue;
             }
-            if piece_du_paiement.get(p.id.as_str()).is_some_and(|piece| !pieces_du_grand_livre.contains(piece)) {
+            // Pièce citée absente du grand livre, ou paiement qu'aucune ligne n'explique : son
+            // virement est ailleurs (le grand livre est le relevé du rapprochement).
+            let ailleurs = match piece_citee(p) {
+                Some(piece) => !pieces_du_grand_livre.contains(piece.as_str()),
+                None => piece_du_paiement.get(p.id.as_str()).is_none_or(|piece| !pieces_du_grand_livre.contains(piece)),
+            };
+            if ailleurs {
                 controle.autre_compte += 1;
                 continue;
             }
@@ -367,7 +381,7 @@ pub fn controler(
             gl.comptes.iter().cloned().collect::<Vec<_>>().join(", ")
         ));
     }
-    controle.constats.sort_by(|a, b| (a.genre, a.date).cmp(&(b.genre, b.date)));
+    controle.constats.sort_by_key(|a| (a.genre, a.date));
     controle
 }
 
@@ -438,14 +452,25 @@ mod tests {
             paiement("P-2", "2026-09-14", 126.0, "Yves Brassac", false),
             // En brouillon dans Dokos.
             paiement("P-3", "2026-10-20", 65.0, "Jeanne Duvernoy", true),
-            // Validé dans Dokos, absent de la comptabilité.
-            paiement("P-4", "2026-10-01", 59.0, "Paul Roux", false),
+            // Validé dans Dokos sur un virement du grand livre, absent de la comptabilité.
+            PaiementExistant {
+                reference: "BQ3 433 VIR MME BRASSAC".into(),
+                ..paiement("P-4", "2026-09-14", 50.0, "Paul Roux", false)
+            },
+            // Aucune ligne du grand livre ne l'explique : son virement est dans un autre compte.
+            paiement("P-8", "2026-10-01", 59.0, "Paul Roux", false),
             // Hors de la période du grand livre : pas un constat.
             paiement("P-5", "2026-12-01", 59.0, "Paul Roux", false),
             // Son virement (pièce 471) est rangé dans un autre compte par la comptabilité.
             PaiementExistant {
                 reference: "BQ3 471 FRAIS SCOLARITE".into(),
                 ..paiement("P-6", "2026-10-01", 75.0, "Mora", false)
+            },
+            // Pièce 538 citée, ni au grand livre ni au relevé (le grand livre sert de relevé) :
+            // virement d'un autre compte, pas un constat.
+            PaiementExistant {
+                reference: "BQ3 538 VIR INST AXEL".into(),
+                ..paiement("P-7", "2026-10-02", 292.0, "Axel", false)
             },
         ];
         let mouvements =
@@ -459,8 +484,8 @@ mod tests {
         }];
         let c = controler(&gl, &paiements, &mouvements, &factures);
         assert_eq!(c.concordants, 3);
-        assert_eq!(c.autre_compte, 1);
-        assert!(c.avertissements.iter().any(|t| t.starts_with("1 paiement(s) de Dokos portent sur des virements")));
+        assert_eq!(c.autre_compte, 3);
+        assert!(c.avertissements.iter().any(|t| t.starts_with("3 paiement(s) de Dokos portent sur des virements")));
         let genres: Vec<GenreConstat> = c.constats.iter().map(|c| c.genre).collect();
         assert_eq!(
             genres,
@@ -472,7 +497,7 @@ mod tests {
             ]
         );
         assert!(c.constats[0].texte.contains("P-3 est encore en brouillon"), "{}", c.constats[0].texte);
-        assert!(c.constats[1].texte.starts_with("P-4 du 01/10/2026 — Paul Roux — 59,00 €"), "{}", c.constats[1].texte);
+        assert!(c.constats[1].texte.starts_with("P-4 du 14/09/2026 — Paul Roux — 50,00 €"), "{}", c.constats[1].texte);
         assert!(c.constats[2].texte.contains("le relevé indique 250,00 €"), "{}", c.constats[2].texte);
         assert!(c.constats[3].texte.starts_with("BQ3 460 du 23/09/2026"), "{}", c.constats[3].texte);
     }

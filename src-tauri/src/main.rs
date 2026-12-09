@@ -68,7 +68,7 @@ fn main() {
             commandes::choisir_fichier,
             commandes::analyser_import,
             commandes::creer_import,
-            commandes::choisir_releve,
+            commandes::choisir_grand_livre,
             commandes::modes_de_paiement,
             commandes::rapprocher_paiements,
             commandes::annuler_corrections_ia,

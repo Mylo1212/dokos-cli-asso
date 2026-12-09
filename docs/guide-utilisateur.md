@@ -319,8 +319,9 @@ Le circuit du mois, en six étapes :
    bien présents.
 2. **Import des factures** du mois dans Dokos, avec Import › Factures.
 3. Dans Cegid Loop, les virements sont passés sur un **compte d'attente 511X**.
-4. **Rapprochement des paiements** dans l'assistant de Dokos Asso : l'extrait du
-   compte 511X donne le fichier d'import Paiements. Quand l'outil n'est pas sûr
+4. **Rapprochement des paiements** dans l'assistant de Dokos Asso : le grand
+   livre du compte 511X et le suivi de scolarité donnent le fichier d'import
+   Paiements. Quand l'outil n'est pas sûr
    (ligne orange), vous corrigez l'import à la main.
 5. **Export du grand livre** : factures et paiements entrent dans Cegid Loop.
 6. **Lettrage par les références** dans Cegid Loop : chaque facture retrouve
@@ -407,48 +408,45 @@ l'assistant** envoie la recherche à la Discussion.
 ## Rapprochement des paiements
 
 Dans le panneau **Assistant › Rapprochement**. Il prépare un **fichier
-d'import Paiements** à partir de l'extrait de compte : vous le relisez, puis
-l'importez dans **Import › Paiements**. Rien n'est enregistré dans Dokos à
-cette étape.
+d'import Paiements** à partir du grand livre de la comptabilité et du suivi
+de scolarité, pour **toutes les factures à régler** de Dokos : vous le
+relisez, puis l'importez dans **Import › Paiements**. Rien n'est enregistré
+dans Dokos à cette étape.
 
-1. **Extrait de compte** (obligatoire) : le PDF exporté de la comptabilité
-   (une ligne par écriture : date, journal, pièce, libellé, montant, solde), ou
-   un tableau (`.xlsx`, `.csv`…) avec des colonnes Date, Libellé et Montant (ou
-   Débit et Crédit). Le côté des encaissements est reconnu seul ; l'autre est
-   ignoré.
-2. **Factures à rapprocher** (facultatif) : un tableau listant des numéros de
-   facture (par exemple un export de Dokos). Client, date et reste dû sont
-   repris de Dokos. Sans fichier : **toutes les factures à régler** de Dokos.
-3. **Suivi de scolarité** (facultatif) : le tableau tenu à la main, une ligne
+1. **Grand livre de la comptabilité** (obligatoire) : l'export du grand livre
+   du compte des virements (CSV, en Windows-1252 accepté, ou tableur :
+   Compte, Journal, Date, Pièce, Libellé, Référence, Débit, Crédit). Ses
+   virements de la banque (journal BQ…, au crédit) sont les lignes à
+   rapprocher ; ses écritures du journal REC (au débit) sont les règlements
+   déjà passés en comptabilité. Il est d'abord confronté à Dokos : chaque
+   règlement REC doit avoir son paiement dans Dokos (même client, même
+   montant, à trois jours près), et chaque paiement validé de Dokos sur ce
+   compte et dans la période doit être passé en comptabilité. Un paiement de
+   Dokos dont la référence cite une pièce absente de ce grand livre (« BQ3 538
+   … ») porte sur un virement que la comptabilité range dans un autre compte :
+   il est compté à part et ne prend la place d'aucun autre virement. Ce sont
+   des constats : rien n'est corrigé, ils sont dans le panneau et l'onglet
+   « Contrôle compta » du fichier.
+2. **Suivi de scolarité** (obligatoire) : le tableau tenu à la main, une ligne
    par famille (enfants, parents, puis pour chaque mois le montant et la date
    de réception). La colonne **Frais scolarité** donne la part mensuelle de
-   chaque parent (« 118/2 » quand ils partagent). Il aide à trancher : quel
-   parent paie quoi, quel mois un virement règle, virement commun à deux
-   parents. Il n'a pas besoin d'être à jour : un virement postérieur à la
-   dernière date notée n'est pas une anomalie.
-4. **Grand livre de la comptabilité** (facultatif) : l'export du grand
-   livre du compte des virements (CSV ou tableur : Compte, Journal, Date,
-   Pièce, Libellé, Référence, Débit, Crédit). Il est d'abord confronté à
-   Dokos : chaque règlement du journal REC doit avoir son paiement dans Dokos
-   (même client, même montant, à trois jours près), chaque paiement validé de
-   Dokos sur ce compte et dans la période doit être passé en comptabilité,
-   et chaque virement du grand livre doit être dans le relevé. Les paiements
-   portant sur des virements que la comptabilité range dans un autre compte
-   sont comptés à part. Ce sont des constats : rien n'est corrigé, ils sont
-   dans le panneau et l'onglet « Contrôle compta » du fichier.
-5. **Mois réglé** : par défaut, le plus récent qui compte au moins trois
+   chaque parent (« 118/2 » quand ils partagent). Il tranche : quel parent
+   paie quoi, quel mois un virement règle, virement commun à deux parents. Il
+   n'a pas besoin d'être à jour : un virement postérieur à la dernière date
+   notée n'est pas une anomalie.
+3. **Mois réglé** : par défaut, le plus récent qui compte au moins trois
    factures (de vieux restes plus nombreux ne l'emportent pas sur le mois en
    cours).
    **Mode de paiement** : celui des paiements créés (« Virement » par défaut).
-6. **Préparer le fichier d'import**. Les étapes s'affichent au fur et à
+4. **Préparer le fichier d'import**. Les étapes s'affichent au fur et à
    mesure, avec le temps écoulé ; les corrections de l'IA ont leur barre
    (« facture n sur N ») et peuvent prendre quelques minutes : vous pouvez
    aller dans les autres onglets en attendant.
 
 Le rapprochement suit des **règles fixes**, sans IA :
 
-- les **règlements déjà passés en comptabilité** : dans un extrait du compte
-  de virements, les écritures au débit du journal **REC** (« Clarisse
+- les **règlements déjà passés en comptabilité** : dans le grand livre du
+  compte de virements, les écritures au débit du journal **REC** (« Clarisse
   DELATOUR, ACC-SINV-…, 142,00 ») règlent des factures avec une partie d'un
   virement. Chacune est rattachée au virement qu'elle utilise : par le
   paiement de Dokos correspondant (même client, même montant, à 7 jours près),
@@ -458,25 +456,25 @@ Le rapprochement suit des **règles fixes**, sans IA :
   paiement de Dokos n'est jamais compté deux fois. Ces lignes ont le statut
   « règlement comptabilisé » ; un règlement sans virement trouvé est à
   vérifier, et une facture réglée en comptabilité sans paiement dans Dokos est
-  écartée du rapprochement (avertissement). Préférez l'**export Excel** de
-  l'extrait : la colonne Réf. y donne le numéro complet de la facture, que le
-  PDF tronque ;
+  écartée du rapprochement (avertissement). La colonne Référence du grand
+  livre donne le numéro complet de la facture ;
 - d'abord, les **paiements déjà enregistrés dans Dokos** (brouillons et
   validés) : un paiement dont la référence cite le journal et la pièce du
-  relevé (« BQ3 495 … », comme les fichiers préparés ici) utilise cette ligne ;
-  sinon, la ligne au libellé semblable à quelques jours près. Ce qu'ils
-  utilisent n'est plus proposé : vous pouvez donc rapprocher un relevé de
+  grand livre (« BQ3 495 … », comme les fichiers préparés ici) utilise cette
+  ligne, et aucune autre si cette pièce n'y est pas ; sans pièce citée, la
+  ligne au libellé semblable à quelques jours près. Ce qu'ils utilisent n'est
+  plus proposé : vous pouvez donc rapprocher un grand livre de
   plusieurs mois sans qu'un virement déjà importé ne règle une seconde facture.
   Une ligne en partie utilisée (un virement pour plusieurs mois) ne sert plus
   que pour son reste ;
 - avec le suivi : chaque virement est rattaché à une famille (nom d'un parent,
   libellés tronqués compris, ou prénom d'un enfant), puis aux montants notés
-  dans le suivi à la même date (ou à quelques jours près) ; la facture réglée
-  est celle du parent concerné, pour le mois choisi (celle dont le reste dû
-  égale le montant noté d'abord). Si le suivi attribue le virement à un mois
-  déjà réglé (mois décalé), la facture ouverte de la famille du même montant
-  est proposée, à vérifier. Un mois noté dont le
-  virement est déjà enregistré dans Dokos est considéré comme expliqué ;
+  dans le suivi à la même date (ou à quelques jours près ; si un virement du
+  jour manque, parent par parent) ; le montant du mois choisi va au parent
+  concerné. Si le suivi attribue le virement à un mois déjà réglé (mois
+  décalé), il va à la facture ouverte de la famille du même montant, sinon à
+  la plus ancienne du parent noté, à vérifier. Un mois noté dont le virement
+  est déjà enregistré dans Dokos est considéré comme expliqué ;
 - un virement de la famille que le suivi n'explique pas (le plus souvent parce
   qu'il est arrivé après la dernière date notée) peut venir de **l'un ou
   l'autre parent** : il est réparti sur les factures à régler des deux
@@ -493,16 +491,22 @@ Le rapprochement suit des **règles fixes**, sans IA :
   prénom commun ;
 - sans suivi, ou pour ce que le suivi n'explique pas : nom du client dans le
   libellé et montant égal au reste dû (ou somme exacte de plusieurs factures).
-  Quand **deux virements et deux factures ont le même montant** (deux mois
-  d'un même client), chaque virement va à la facture **la plus proche en
-  date** : celle d'octobre pour le virement du 3 novembre, celle de novembre
-  pour celui du 2 décembre, même si le premier est du mois de novembre.
   Un **payeur connu** compte comme le nom : quand le libellé (« FRAIS DE
   SCOLARITE ANTIA ») a déjà réglé ce client dans Dokos, le rapprochement est
   sûr à partir de deux fois, à vérifier après une seule. Un seul mot du nom ne
   suffit pas s'il appartient au libellé d'un autre client (« Nicolas » quand le
   libellé est « NICOLAS CHARTIER »). Un montant différent solde d'abord une
-  facture plus ancienne (jusqu'à 4 mois) plutôt que de laisser un acompte.
+  facture plus ancienne (jusqu'à 4 mois) plutôt que de laisser un acompte ;
+- enfin, **un virement règle la facture la plus ancienne** : les règles
+  ci-dessus disent quel client paie et combien ; ce que ses virements lui
+  versent règle ses factures de la plus ancienne à la plus récente, les
+  virements pris dans l'ordre des dates (lettrage à l'ancienneté). « DUCHIER
+  67 € » solde le reste de 10 € de septembre et verse 57 € sur novembre, qui
+  reste dû pour 10 € ; deux virements de 91 € règlent septembre puis novembre,
+  dans l'ordre. Quand la facture change, la ligne le note (« lettré à
+  l'ancienneté »). Le lettrage est refait après les corrections de l'IA. La
+  part d'un virement qui reste sans facture (un mois noté dont la facture
+  n'existe pas encore, une avance) est signalée et la ligne est à vérifier.
 
 Chaque ligne du relevé reçoit un état : **rapproché**, **à vérifier** (avec la
 raison), **non rapproché**, **autre mois** (réglé, mais pour un autre mois que
