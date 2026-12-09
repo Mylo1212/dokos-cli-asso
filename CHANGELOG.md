@@ -8,6 +8,13 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ### Ajouté
 
+- **Rapprochement : paiements à créer pour les règlements absents de Dokos.**
+  Un règlement du journal REC sans paiement dans Dokos, dont la facture est
+  encore due, est proposé dans l'onglet Données (en orange, avec les lignes à
+  vérifier) : date du règlement, montant dans la limite du reste dû,
+  référence du virement qu'il utilise. La note rappelle qu'il est déjà en
+  comptabilité et ne doit pas repartir vers Cegid Loop.
+
 - **Rapprochement : règlements déjà passés en comptabilité.** Les écritures au
   débit du journal REC d'un extrait de compte (règlements de factures) ne
   sont plus ignorées : chacune est rattachée au virement qu'elle utilise (par

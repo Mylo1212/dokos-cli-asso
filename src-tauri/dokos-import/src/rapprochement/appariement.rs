@@ -39,6 +39,8 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
+use dokos_core::date::Date;
+
 use super::compta::{self, Reglement};
 use super::existants::{self, DejaSaisi, PaiementExistant, Payeur};
 use super::factures::FactureARapprocher;
@@ -172,6 +174,23 @@ pub struct AvisIa {
     pub refus: Option<String>,
 }
 
+/// Règlement de la comptabilité (journal REC) sans paiement dans Dokos, dont
+/// la facture est encore à régler : proposé dans l'import pour créer ce
+/// paiement dans Dokos, à relire (il est déjà en comptabilité).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReglementASaisir {
+    pub facture: String,
+    pub nom_client: String,
+    /// Date du règlement en comptabilité.
+    pub date: Date,
+    pub montant: f64,
+    /// Ligne du relevé citée en référence : le virement que le règlement
+    /// utilise, sinon le règlement lui-même.
+    pub mouvement: usize,
+    /// Note de la ligne d'import.
+    pub remarque: String,
+}
+
 /// Compteurs pour l'affichage.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Bilan {
@@ -220,6 +239,8 @@ pub struct Rapprochement {
     pub deja: Vec<Vec<DejaSaisi>>,
     /// Par mouvement : clients que ce payeur a déjà réglés.
     pub payeurs: Vec<Vec<Payeur>>,
+    /// Règlements de la comptabilité à créer dans Dokos (hors des factures rapprochées).
+    pub a_saisir: Vec<ReglementASaisir>,
     pub avertissements: Vec<String>,
 }
 
@@ -353,7 +374,9 @@ impl Rapprochement {
         let sont_reglements: Vec<bool> = mouvements.iter().map(compta::est_reglement).collect();
         let mut deja = existants::rattacher_hors(&mouvements, existants, &sont_reglements);
         let reglements = compta::lettrer(&mouvements, &sont_reglements, existants, &mut deja);
-        // Facture réglée en comptabilité sans paiement dans Dokos : écartée, pour ne pas la régler deux fois.
+        // Facture réglée en comptabilité sans paiement dans Dokos : écartée du rapprochement, pour ne pas
+        // la régler deux fois ; son règlement est proposé à l'import pour créer le paiement dans Dokos.
+        let a_saisir = reglements_a_saisir(&mouvements, &reglements, &factures);
         let reglees_en_compta: Vec<&str> = reglements
             .iter()
             .filter(|r| r.paiement.is_none())
@@ -385,6 +408,13 @@ impl Rapprochement {
                 "{} facture(s) réglée(s) en comptabilité sans paiement dans Dokos, écartée(s) du rapprochement : {}",
                 ecartees.len(),
                 ecartees.join(", ")
+            ));
+        }
+        if !a_saisir.is_empty() {
+            etat.avertissements.push(format!(
+                "{} règlement(s) de la comptabilité sans paiement dans Dokos proposé(s) dans l'import (en orange) : \
+                 déjà en comptabilité, à ne pas renvoyer à Cegid Loop par l'export du journal de banque",
+                a_saisir.len()
             ));
         }
         etat.choisir_sens();
@@ -443,6 +473,7 @@ impl Rapprochement {
             controle: None,
             deja,
             payeurs,
+            a_saisir,
             avertissements,
         }
     }
@@ -839,6 +870,53 @@ impl Rapprochement {
     }
 }
 
+/// Règlements de la comptabilité sans paiement dans Dokos dont la facture est
+/// encore à régler : un paiement à créer chacun, dans la limite du reste dû
+/// (plusieurs règlements d'une même facture se le partagent).
+fn reglements_a_saisir(
+    mouvements: &[Mouvement],
+    reglements: &[Reglement],
+    factures: &[FactureARapprocher],
+) -> Vec<ReglementASaisir> {
+    let mut restes: BTreeMap<&str, f64> = BTreeMap::new();
+    let mut a_saisir = Vec::new();
+    for r in reglements.iter().filter(|r| r.paiement.is_none()) {
+        let rec = &mouvements[r.mouvement];
+        let numero = rec.reference.trim();
+        let Some(facture) = factures.iter().find(|f| !numero.is_empty() && f.id.eq_ignore_ascii_case(numero)) else {
+            continue;
+        };
+        let reste = restes.entry(facture.id.as_str()).or_insert(facture.reste_du);
+        let montant = arrondi(rec.montant.min(*reste));
+        if montant < TOLERANCE {
+            continue;
+        }
+        *reste = arrondi(*reste - montant);
+        let mut remarque = format!(
+            "À vérifier : règlement déjà en comptabilité (REC du {}, {}) sans paiement dans Dokos : \
+             cette ligne le crée dans Dokos. Ne le renvoyez pas à Cegid Loop par l'export du journal de banque, \
+             il y serait en double.",
+            date_courte(rec.date),
+            euros(rec.montant)
+        );
+        if montant < rec.montant - TOLERANCE {
+            remarque.push_str(&format!(" Montant ramené au reste dû de la facture ({}).", euros(montant)));
+        }
+        if r.ligne.is_none() {
+            remarque.push_str(" Aucun virement trouvé pour ce règlement : référence de l'écriture REC.");
+        }
+        a_saisir.push(ReglementASaisir {
+            facture: facture.id.clone(),
+            nom_client: facture.nom_client.clone(),
+            date: rec.date,
+            montant,
+            mouvement: r.ligne.unwrap_or(r.mouvement),
+            remarque,
+        });
+    }
+    a_saisir
+}
+
 fn arrondi(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
@@ -1003,7 +1081,8 @@ impl<'a> Etat<'a> {
         }
         if absents_de_dokos > 0 {
             self.avertissements.push(format!(
-                "{absents_de_dokos} règlement(s) de la comptabilité sans paiement dans Dokos : à saisir dans Dokos"
+                "{absents_de_dokos} règlement(s) de la comptabilité sans paiement dans Dokos : à créer dans Dokos \
+                 (proposés dans l'import quand leur facture est encore due)"
             ));
         }
     }
@@ -2131,6 +2210,50 @@ mod tests {
         assert!(r.factures.iter().all(|f| f.id != "ACC-SINV-2"), "facture réglée en comptabilité écartée");
         assert!(r.avertissements.iter().any(|a| a.contains("écartée(s) du rapprochement : ACC-SINV-2")));
         assert_eq!(r.bilan().reglements, 2);
+
+        // Le règlement absent de Dokos est proposé à l'import, sur le virement qu'il utilise.
+        assert_eq!(r.a_saisir.len(), 1, "{:?}", r.a_saisir);
+        let s = &r.a_saisir[0];
+        assert_eq!((s.facture.as_str(), s.montant, s.mouvement), ("ACC-SINV-2", 162.0, 0));
+        assert_eq!(s.date, jour("2026-10-11"), "date du règlement en comptabilité");
+        assert!(s.remarque.contains("en double"), "{}", s.remarque);
+        assert!(r.avertissements.iter().any(|a| a.contains("1 règlement(s) de la comptabilité sans paiement")));
+        let options = |inclure_a_verifier| super::super::fichier::Options {
+            mode_de_paiement: "Virement".into(),
+            inclure_a_verifier,
+        };
+        let lignes = super::super::fichier::lignes_import(&r, &options(true));
+        let derniere = lignes.last().expect("ligne à saisir");
+        assert_eq!(derniere.valeurs[1..4], ["ACC-SINV-2", "2026-10-11", "162.00"]);
+        let reference = &derniere.valeurs[5];
+        assert!(reference.starts_with("BQ3 401 VIR MLLE DELATOUR"), "référence du virement : {reference}");
+        assert!(derniere.remarque.is_some(), "en orange, avec sa note");
+        let sures = super::super::fichier::lignes_import(&r, &options(false));
+        assert!(sures.iter().all(|l| l.valeurs[1] != "ACC-SINV-2"), "seulement avec les lignes à vérifier");
+    }
+
+    #[test]
+    fn reglement_a_saisir_limite_au_reste_du() {
+        let reglement = |date: &str, facture: &str, montant: f64| Mouvement {
+            journal: "REC".into(),
+            piece: String::new(),
+            reference: facture.into(),
+            sens: Sens::Debit,
+            ..virement(0, date, "Clarisse DELATOUR", montant)
+        };
+        // Deux règlements de 100 € pour une facture dont il reste 150 €, et un pour une facture inconnue.
+        let mouvements = vec![
+            reglement("2026-10-11", "ACC-SINV-1", 100.0),
+            reglement("2026-10-12", "ACC-SINV-1", 100.0),
+            reglement("2026-10-12", "ACC-SINV-9", 50.0),
+        ];
+        let factures = vec![facture("ACC-SINV-1", "Clarisse DELATOUR", 150.0)];
+        let r = Rapprochement::calculer_avec(mouvements, factures, None, None, &[]);
+        let montants: Vec<f64> = r.a_saisir.iter().map(|s| s.montant).collect();
+        assert_eq!(montants, [100.0, 50.0], "facture inconnue de Dokos : rien à créer");
+        assert!(r.a_saisir[1].remarque.contains("ramené au reste dû"));
+        assert!(r.a_saisir[0].remarque.contains("Aucun virement trouvé"));
+        assert_eq!(r.a_saisir[0].mouvement, 0, "sans virement : référence de l'écriture REC");
     }
 
     #[test]

@@ -47,7 +47,8 @@ pub fn reference(r: &Rapprochement, m: usize) -> String {
     texte.chars().take(REFERENCE_MAX).collect()
 }
 
-/// Lignes de l'onglet Données, par date puis pièce du relevé.
+/// Lignes de l'onglet Données, par date puis pièce du relevé ; puis, avec les
+/// lignes à vérifier, les règlements de la comptabilité à créer dans Dokos.
 pub fn lignes_import(r: &Rapprochement, options: &Options) -> Vec<LigneRemplie> {
     let mut ordre: Vec<usize> = (0..r.mouvements.len()).collect();
     ordre.sort_by_key(|&m| {
@@ -76,6 +77,25 @@ pub fn lignes_import(r: &Rapprochement, options: &Options) -> Vec<LigneRemplie> 
                 ],
                 remarque: note,
                 couleur: r.modifiees_par_ia.get(a.facture).copied().unwrap_or(false).then_some(COULEUR_IA),
+            });
+        }
+    }
+    // Règlements déjà en comptabilité, sans paiement dans Dokos : à relire, comme les lignes à vérifier.
+    if options.inclure_a_verifier {
+        let mut a_saisir: Vec<_> = r.a_saisir.iter().collect();
+        a_saisir.sort_by(|a, b| (a.date, &a.facture).cmp(&(b.date, &b.facture)));
+        for s in a_saisir {
+            lignes.push(LigneRemplie {
+                valeurs: vec![
+                    String::new(),
+                    s.facture.clone(),
+                    s.date.to_string(),
+                    format!("{:.2}", s.montant),
+                    options.mode_de_paiement.clone(),
+                    reference(r, s.mouvement),
+                ],
+                remarque: Some(s.remarque.clone()),
+                couleur: None,
             });
         }
     }

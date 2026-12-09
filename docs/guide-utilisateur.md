@@ -461,7 +461,13 @@ Le rapprochement suit des **règles fixes**, sans IA :
   « règlement comptabilisé » ; un règlement sans virement trouvé est à
   vérifier, et une facture réglée en comptabilité sans paiement dans Dokos est
   écartée du rapprochement (avertissement). La colonne Référence du grand
-  livre donne le numéro complet de la facture ;
+  livre donne le numéro complet de la facture. Si cette facture est encore
+  due dans Dokos, le règlement est **proposé dans l'import** pour y créer le
+  paiement : une ligne **orange** par règlement (date du REC, montant dans la
+  limite du reste dû, référence du virement qu'il utilise), après les autres,
+  avec les lignes à vérifier. Ce paiement est déjà en comptabilité : ne le
+  renvoyez pas à Cegid Loop par l'export du journal de banque, il y serait en
+  double ;
 - d'abord, les **paiements déjà enregistrés dans Dokos** (brouillons et
   validés) : un paiement dont la référence cite le journal et la pièce du
   grand livre (« BQ3 495 … », comme les fichiers préparés ici) utilise cette
