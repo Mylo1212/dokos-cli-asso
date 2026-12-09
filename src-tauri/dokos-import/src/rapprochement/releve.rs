@@ -342,11 +342,15 @@ pub fn releve_depuis_tableau(tableau: &Tableau) -> Result<Releve, ErreurImport> 
     let i_libelle = colonne(entetes, &["libelle", "intitule", "description", "motif", "nature"]);
     let i_piece = colonne(entetes, &["piece", "reference"]);
     let i_journal = entetes.iter().position(|e| ["jal", "journal", "code journal"].contains(&normaliser(e).as_str()));
-    // « Ref. » d'un extrait de compte : la facture réglée par une écriture REC.
-    let i_reference = entetes.iter().position(|e| {
-        let e = normaliser(e);
-        ["ref", "ref interne", "refinterne"].contains(&e.trim_end_matches('.').trim())
-    });
+    // « Ref. » d'un extrait de compte, « Référence » d'un grand livre quand la pièce a sa
+    // propre colonne : la facture réglée par une écriture REC.
+    let i_reference = entetes
+        .iter()
+        .position(|e| {
+            let e = normaliser(e);
+            ["ref", "ref interne", "refinterne"].contains(&e.trim_end_matches('.').trim())
+        })
+        .or_else(|| entetes.iter().position(|e| normaliser(e).trim() == "reference").filter(|&i| Some(i) != i_piece));
     let i_debit = colonne(entetes, &["debit"]);
     let i_credit = colonne(entetes, &["credit"]);
     let i_montant = colonne(entetes, &["montant"]);
@@ -511,5 +515,33 @@ Compte Jal N°pièce Libellé Ref. Débit Crédit Solde progressif
         assert_eq!((virement.journal.as_str(), virement.piece.as_str(), virement.sens), ("BQ3", "421", Sens::Credit));
         assert_eq!((reglement.journal.as_str(), reglement.reference.as_str()), ("REC", "ACC-SINV-2026-01234"));
         assert_eq!((reglement.montant, reglement.sens), (142.0, Sens::Debit));
+    }
+
+    #[test]
+    fn grand_livre_et_sa_colonne_reference() {
+        let t = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<String>>();
+        // Export du grand livre : la facture réglée est dans « Reference », la pièce dans « Piece ».
+        let tableau = Tableau {
+            marque: None,
+            entetes: t(&[
+                "Compte",
+                "Journal",
+                "Date",
+                "Piece",
+                "Libelle",
+                "RefLibelle",
+                "Reference",
+                "Debit",
+                "Credit",
+                "Solde",
+            ]),
+            lignes: vec![
+                (2, t(&["51140000", "BQ3", "11/09/2026", "421", "VIR MLLE DELATOUR", "", "", "", "446,00", ""])),
+                (3, t(&["51140000", "REC", "11/09/2026", "", "Clarisse DELATOUR", "", "ACC-SINV-1", "142,00", "", ""])),
+            ],
+        };
+        let r = releve_depuis_tableau(&tableau).expect("relevé");
+        assert_eq!((r.mouvements[0].piece.as_str(), r.mouvements[0].reference.as_str()), ("421", ""));
+        assert_eq!((r.mouvements[1].journal.as_str(), r.mouvements[1].reference.as_str()), ("REC", "ACC-SINV-1"));
     }
 }

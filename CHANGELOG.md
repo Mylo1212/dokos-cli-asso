@@ -9,11 +9,12 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 ### Ajouté
 
 - **Rapprochement : paiements à créer pour les règlements absents de Dokos.**
-  Un règlement du journal REC sans paiement dans Dokos, dont la facture est
-  encore due, est proposé dans l'onglet Données (en orange, avec les lignes à
-  vérifier) : date du règlement, montant dans la limite du reste dû,
-  référence du virement qu'il utilise. La note rappelle qu'il est déjà en
-  comptabilité et ne doit pas repartir vers Cegid Loop.
+  Chaque constat « en comptabilité, absent de Dokos » du contrôle dont la
+  facture est encore due est proposé dans l'onglet Données (en orange, avec
+  les lignes à vérifier) : date du règlement, montant dans la limite du reste
+  dû, référence du virement qu'il utilise. Sa facture n'est pas rapprochée
+  par ailleurs. La note rappelle qu'il est déjà en comptabilité et ne doit
+  pas repartir vers Cegid Loop.
 
 - **Rapprochement : règlements déjà passés en comptabilité.** Les écritures au
   débit du journal REC d'un extrait de compte (règlements de factures) ne
@@ -96,6 +97,12 @@ construction des installateurs (voir `.github/workflows/release.yml`).
   et arrêtait les corrections.
 
 ### Corrigé
+
+- **Rapprochement : facture des règlements REC lue dans « Reference ».** Avec
+  l'export du grand livre (colonnes Piece et Reference), la facture réglée
+  par une écriture REC n'était pas lue : la facture réglée en comptabilité
+  sans paiement dans Dokos n'était pas écartée, et pouvait être réglée une
+  seconde fois par un virement.
 
 - **Paiements de Dokos dont le virement est ailleurs** : un paiement dont la
   référence cite une pièce (« BQ3 538 … ») absente du grand livre ne prend

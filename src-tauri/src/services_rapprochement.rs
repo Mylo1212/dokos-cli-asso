@@ -11,6 +11,7 @@ use assistant_core::rapprochement::avis;
 use dokos_core::date::Date;
 use dokos_core::{Dokos, Transport};
 use dokos_import::modele::ContexteModele;
+use dokos_import::rapprochement::appariement::reglements_a_saisir;
 use dokos_import::rapprochement::controle::{self, GenreConstat};
 use dokos_import::rapprochement::fichier::{self, Options};
 use dokos_import::rapprochement::{Rapprochement, StatutFacture, existants, factures, lire_releve, lire_suivi};
@@ -105,8 +106,14 @@ pub fn rapprocher<D: Transport, I: Transport>(
     progression(ProgressionVue::etape("controle"));
     let controle = controle::controler(&gl, &existants, &releve.mouvements, &a_rapprocher);
 
+    // Règlements « en comptabilité, absent de Dokos » : paiements à créer par l'import. Leurs
+    // factures sont retirées du rapprochement, pour qu'aucun virement ne les règle en plus.
+    let a_saisir = reglements_a_saisir(&controle.absents, &a_rapprocher);
+    let a_rapprocher: Vec<_> = a_rapprocher.into_iter().filter(|f| !a_saisir.iter().any(|s| s.facture == f.id)).collect();
+
     progression(ProgressionVue::etape("appariement"));
     let mut r = Rapprochement::calculer_avec(releve.mouvements, a_rapprocher, Some(suivi), demande.mois, &existants);
+    r.saisir(a_saisir);
     r.controle = Some(controle);
     let brouillons: Vec<&str> = r.deja.iter().flatten().filter(|s| s.brouillon).map(|s| s.paiement.as_str()).collect();
     if !brouillons.is_empty() {

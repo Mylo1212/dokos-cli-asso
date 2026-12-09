@@ -197,6 +197,8 @@ pub struct ControleCompta {
     /// autre compte que celui du grand livre : non contrôlés ici.
     pub autre_compte: usize,
     pub constats: Vec<Constat>,
+    /// Règlements « en comptabilité, absent de Dokos », dans l'ordre des constats.
+    pub absents: Vec<ReglementCompta>,
     pub avertissements: Vec<String>,
 }
 
@@ -292,6 +294,7 @@ pub fn controler(
                     date: Some(r.date),
                     texte: format!("{quoi} : aucun paiement de ce montant pour ce client dans Dokos{due}"),
                 });
+                controle.absents.push(r.clone());
             }
         }
     }

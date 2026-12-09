@@ -85,6 +85,10 @@ pub fn lignes_import(r: &Rapprochement, options: &Options) -> Vec<LigneRemplie> 
         let mut a_saisir: Vec<_> = r.a_saisir.iter().collect();
         a_saisir.sort_by(|a, b| (a.date, &a.facture).cmp(&(b.date, &b.facture)));
         for s in a_saisir {
+            let reference = match s.mouvement {
+                Some(m) => reference(r, m),
+                None => s.reference_compta().chars().take(REFERENCE_MAX).collect(),
+            };
             lignes.push(LigneRemplie {
                 valeurs: vec![
                     String::new(),
@@ -92,9 +96,9 @@ pub fn lignes_import(r: &Rapprochement, options: &Options) -> Vec<LigneRemplie> 
                     s.date.to_string(),
                     format!("{:.2}", s.montant),
                     options.mode_de_paiement.clone(),
-                    reference(r, s.mouvement),
+                    reference,
                 ],
-                remarque: Some(s.remarque.clone()),
+                remarque: Some(s.remarque()),
                 couleur: None,
             });
         }
