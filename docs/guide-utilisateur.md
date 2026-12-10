@@ -448,10 +448,10 @@ dans Dokos à cette étape.
    dernière écriture de l'extrait ne sont pas encore en comptabilité : elles
    ne sont pas contrôlées. Rien n'est corrigé : les constats sont dans le
    panneau et l'onglet « Contrôle compte client » du fichier.
-4. **Préparer le fichier d'import**. Le mois réglé est le plus récent qui
-   compte au moins trois factures (de vieux restes plus nombreux ne
-   l'emportent pas sur le mois en cours) ; les paiements créés sont des
-   « Virement ». Les étapes s'affichent au fur et à
+4. **Mode de paiement** : celui des paiements créés (« Virement » par défaut).
+   Le mois réglé est le plus récent qui compte au moins trois factures (de
+   vieux restes plus nombreux ne l'emportent pas sur le mois en cours).
+5. **Préparer le fichier d'import**. Les étapes s'affichent au fur et à
    mesure, avec le temps écoulé ; les corrections de l'IA ont leur barre
    (« facture n sur N ») et peuvent prendre quelques minutes : vous pouvez
    aller dans les autres onglets en attendant.
