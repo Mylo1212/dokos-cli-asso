@@ -447,10 +447,12 @@ export interface FormulaireVue {
 }
 
 export interface DemandeRapprochement {
-  /** Export du grand livre du compte des virements : lignes à rapprocher et contrôle Dokos / comptabilité. */
+  /** Export du grand livre du compte des virements : lignes à rapprocher. */
   grandLivre: string;
   /** Suivi de scolarité. Les factures rapprochées sont toutes celles à régler dans Dokos. */
   suivi: string;
+  /** Extrait du compte client ERP (PDF ou tableur), facultatif : contrôle du reste à payer. Vide : pas de contrôle. */
+  compteClient: string;
   /** Mois réglé (1 à 12) ; null : celui de la plupart des factures. */
   mois: number | null;
   modeDePaiement: string;
@@ -499,28 +501,34 @@ export interface FactureRapprochee {
   } | null;
 }
 
-/** Contrôle Dokos / comptabilité (grand livre fourni). */
-export interface ControleCompta {
-  comptes: string[];
+/** Contrôle du compte client ERP de la comptabilité face à Dokos, sur le reste à payer. */
+export interface ControleCompteClient {
   du: string | null;
   au: string | null;
-  virements: number;
-  reglements: number;
-  /** Règlements de la comptabilité retrouvés dans Dokos. */
+  ecritures: number;
+  /** Clients du compte ERP. */
+  clients: number;
+  /** Clients au même reste à payer dans les deux. */
   concordants: number;
-  absentsDeDokos: number;
-  brouillons: number;
-  absentsDeLaCompta: number;
-  differents: number;
-  horsReleve: number;
-  /** Paiements de Dokos sur des virements rangés dans un autre compte : non contrôlés. */
-  autreCompte: number;
+  resteCompta: number;
+  /** Reste dû dans Dokos des clients du compte ERP. */
+  resteDokos: number;
+  /** Reste dû dans Dokos des clients absents du compte ERP. */
+  resteHorsCompte: number;
+  /** Factures de Dokos postérieures à l'extrait, non contrôlées. */
+  posterieures: number;
+  restesDifferents: number;
+  dusEnCompta: number;
+  dusDansDokos: number;
+  facturesDifferentes: number;
+  horsCompte: number;
   constats: { genre: string; texte: string }[];
+  avertissements: string[];
 }
 
 export interface ResultatRapprochement {
-  /** Contrôle Dokos / comptabilité, si un grand livre a été fourni. */
-  controle: ControleCompta | null;
+  /** Contrôle du compte client ERP, si son extrait a été fourni. */
+  controle: ControleCompteClient | null;
   fichier: string;
   mois: number | null;
   avecSuivi: boolean;
@@ -587,6 +595,7 @@ export const api = {
   genererModele: (casNom: string) => invoke<string>("generer_modele", { casNom }),
   choisirFichier: () => invoke<string | null>("choisir_fichier"),
   choisirGrandLivre: () => invoke<string | null>("choisir_grand_livre"),
+  choisirCompteClient: () => invoke<string | null>("choisir_compte_client"),
   modesDePaiement: () => invoke<string[]>("modes_de_paiement"),
   rapprocherPaiements: (demande: DemandeRapprochement, aujourdhui: string, progression: Channel<ProgressionVue>) =>
     invoke<ResultatRapprochement>("rapprocher_paiements", { demande, aujourdhui, progression }),

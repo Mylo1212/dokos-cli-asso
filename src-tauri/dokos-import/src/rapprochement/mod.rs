@@ -4,6 +4,8 @@
 //! - [`releve`] : lecture de l'extrait de compte (PDF ou tableur).
 //! - [`compta`] : règlements déjà passés en comptabilité (écritures au débit
 //!   du journal REC dans l'extrait), rattachés aux virements qu'ils utilisent.
+//! - [`controle`] : cohérence du compte client ERP de la comptabilité et de
+//!   Dokos, sur le reste à payer (extrait de compte client, facultatif).
 //! - [`existants`] : paiements déjà enregistrés dans Dokos (lignes du relevé
 //!   déjà utilisées, clients déjà réglés par chaque payeur).
 //! - [`factures`] : factures à rapprocher, valeurs toujours reprises de Dokos.

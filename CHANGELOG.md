@@ -8,6 +8,16 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ### Ajouté
 
+- **Rapprochement : contrôle du compte client ERP.** Le contrôle Dokos /
+  comptabilité (règlements REC du grand livre) est remplacé par un contrôle
+  de cohérence du **reste à payer** : l'extrait de compte du client ERP
+  (compte 411) de Cegid Loop, en PDF ou tableur, troisième fichier
+  facultatif du rapprochement, est comparé client par client aux factures à
+  régler de Dokos (règlements lettrés à l'ancienneté, factures reconnues par
+  le client, la date et le montant, la référence du PDF étant tronquée).
+  Constats dans le panneau et l'onglet « Contrôle compte client » ; rien
+  n'est corrigé.
+
 - **Rapprochement : règlements déjà passés en comptabilité.** Les écritures au
   débit du journal REC d'un extrait de compte (règlements de factures) ne
   sont plus ignorées : chacune est rattachée au virement qu'elle utilise (par

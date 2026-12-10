@@ -614,10 +614,14 @@ pub struct FormulaireVue {
 pub struct DemandeRapprochement {
     /// Export du grand livre du compte des virements (CSV ou tableur) : les
     /// virements de la banque (journal BQ…) sont les lignes à rapprocher, les
-    /// règlements REC servent au contrôle Dokos / comptabilité.
+    /// règlements REC ce qui est déjà passé en comptabilité.
     pub grand_livre: String,
     /// Suivi de scolarité. Les factures rapprochées sont toutes celles à régler dans Dokos.
     pub suivi: String,
+    /// Extrait du compte client ERP de la comptabilité (PDF ou tableur), facultatif :
+    /// contrôle du reste à payer face à Dokos. Vide : pas de contrôle.
+    #[serde(default)]
+    pub compte_client: String,
     /// Mois réglé (1 à 12) ; aucun : celui de la plupart des factures.
     #[serde(default)]
     pub mois: Option<u8>,
@@ -680,25 +684,31 @@ pub struct FactureRapprocheeVue {
     pub avis: Option<AvisIaVue>,
 }
 
-/// Contrôle Dokos / comptabilité (grand livre fourni).
+/// Contrôle du compte client ERP de la comptabilité face à Dokos, sur le reste à payer.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ControleComptaVue {
-    pub comptes: Vec<String>,
+pub struct ControleCompteClientVue {
     pub du: Option<String>,
     pub au: Option<String>,
-    pub virements: usize,
-    pub reglements: usize,
-    /// Règlements de la comptabilité retrouvés dans Dokos.
+    pub ecritures: usize,
+    /// Clients du compte ERP.
+    pub clients: usize,
+    /// Clients au même reste à payer dans les deux.
     pub concordants: usize,
-    pub absents_de_dokos: usize,
-    pub brouillons: usize,
-    pub absents_de_la_compta: usize,
-    pub differents: usize,
-    pub hors_releve: usize,
-    /// Paiements de Dokos sur des virements rangés dans un autre compte : non contrôlés.
-    pub autre_compte: usize,
+    pub reste_compta: f64,
+    /// Reste dû dans Dokos des clients du compte ERP.
+    pub reste_dokos: f64,
+    /// Reste dû dans Dokos des clients absents du compte ERP.
+    pub reste_hors_compte: f64,
+    /// Factures de Dokos postérieures à l'extrait, non contrôlées.
+    pub posterieures: usize,
+    pub restes_differents: usize,
+    pub dus_en_compta: usize,
+    pub dus_dans_dokos: usize,
+    pub factures_differentes: usize,
+    pub hors_compte: usize,
     pub constats: Vec<ConstatVue>,
+    pub avertissements: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -711,8 +721,8 @@ pub struct ConstatVue {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResultatRapprochementVue {
-    /// Contrôle Dokos / comptabilité, si un grand livre a été fourni.
-    pub controle: Option<ControleComptaVue>,
+    /// Contrôle du compte client ERP, si son extrait a été fourni.
+    pub controle: Option<ControleCompteClientVue>,
     pub fichier: String,
     pub mois: Option<u8>,
     pub avec_suivi: bool,

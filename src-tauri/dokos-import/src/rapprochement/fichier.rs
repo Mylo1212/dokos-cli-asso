@@ -12,16 +12,16 @@ use dokos_core::date::Date;
 use rust_xlsxwriter::{Color, ExcelDateTime, Format, Workbook, Worksheet, XlsxError};
 
 use super::appariement::{Rapprochement, Statut, StatutFacture};
-use super::controle::{ControleCompta, GenreConstat};
-use super::{date_courte, nom_du_mois};
+use super::controle::ControleCompteClient;
+use super::{date_courte, euros, nom_du_mois};
 use crate::ErreurImport;
 use crate::cas::Cas;
 use crate::modele::{COULEUR_A_VERIFIER, ContexteModele, LigneRemplie, classeur_modele};
 use crate::referentiel::Referentiel;
 
 pub const ONGLET_RAPPROCHEMENT: &str = "Rapprochement";
-/// Onglet du contrôle Dokos / comptabilité, quand un grand livre est fourni.
-pub const ONGLET_CONTROLE: &str = "Contrôle compta";
+/// Onglet du contrôle du compte client ERP, quand son extrait est fourni.
+pub const ONGLET_CONTROLE: &str = "Contrôle compte client";
 /// Longueur maximale de la référence d'un paiement.
 const REFERENCE_MAX: usize = 140;
 const COULEUR_SUR: u32 = 0xC8E6C9;
@@ -123,14 +123,14 @@ pub fn classeur(
     ecrire().map_err(|e| ErreurImport::Fichier(format!("fichier du rapprochement : {e}")))
 }
 
-/// Contrôle Dokos / comptabilité : un constat par ligne, les plus graves d'abord.
-fn feuille_controle(feuille: &mut Worksheet, c: &ControleCompta) -> Result<(), XlsxError> {
+/// Contrôle du compte client ERP : un constat par client, les plus graves d'abord.
+fn feuille_controle(feuille: &mut Worksheet, c: &ControleCompteClient) -> Result<(), XlsxError> {
     feuille.set_name(ONGLET_CONTROLE)?;
     let titre = Format::new().set_bold().set_font_size(13);
     let gras = Format::new().set_bold().set_background_color(Color::RGB(0xEEEEEE));
     let date = Format::new().set_num_format("dd/mm/yyyy");
     let orange = Format::new().set_background_color(Color::RGB(COULEUR_A_VERIFIER));
-    feuille.write_string_with_format(0, 0, "Contrôle Dokos / comptabilité", &titre)?;
+    feuille.write_string_with_format(0, 0, "Contrôle du compte client ERP / Dokos (reste à payer)", &titre)?;
     let periode = match (c.du, c.au) {
         (Some(du), Some(au)) => format!(" du {} au {}", date_courte(du), date_courte(au)),
         _ => String::new(),
@@ -139,11 +139,12 @@ fn feuille_controle(feuille: &mut Worksheet, c: &ControleCompta) -> Result<(), X
         1,
         0,
         format!(
-            "Grand livre {}{periode} : {} virement(s), {} règlement(s) REC, dont {} retrouvé(s) dans Dokos. Rien n'est corrigé : ce sont des constats.",
-            c.comptes.join(", "),
-            c.virements,
-            c.reglements,
-            c.concordants
+            "Compte ERP{periode} : {} écriture(s), {} client(s), dont {} au même reste à payer que dans Dokos. Reste à payer : {} en comptabilité, {} dans Dokos pour ces clients. Rien n'est corrigé : ce sont des constats.",
+            c.ecritures,
+            c.clients,
+            c.concordants,
+            euros(c.reste_compta),
+            euros(c.reste_dokos)
         ),
     )?;
     let mut ligne = 3;
@@ -152,13 +153,11 @@ fn feuille_controle(feuille: &mut Worksheet, c: &ControleCompta) -> Result<(), X
     }
     ligne += 1;
     if c.constats.is_empty() {
-        feuille.write_string(ligne, 0, "Aucun écart : Dokos et la comptabilité concordent.")?;
+        feuille.write_string(ligne, 0, "Aucun écart : le compte client ERP et Dokos concordent.")?;
         ligne += 1;
     }
     for constat in &c.constats {
-        let grave =
-            matches!(constat.genre, GenreConstat::AbsentDeDokos | GenreConstat::Brouillon | GenreConstat::Different);
-        if grave {
+        if constat.genre.grave() {
             feuille.write_string_with_format(ligne, 0, constat.genre.libelle(), &orange)?;
         } else {
             feuille.write_string(ligne, 0, constat.genre.libelle())?;

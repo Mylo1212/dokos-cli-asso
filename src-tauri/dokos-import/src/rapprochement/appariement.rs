@@ -214,8 +214,8 @@ pub struct Rapprochement {
     pub avis: Vec<Option<AvisIa>>,
     /// Par facture : affectation changée par l'IA (lignes en violet dans le fichier).
     pub modifiees_par_ia: Vec<bool>,
-    /// Contrôle Dokos / comptabilité, si un grand livre a été fourni.
-    pub controle: Option<super::controle::ControleCompta>,
+    /// Contrôle du compte client ERP de la comptabilité face à Dokos, si son extrait a été fourni.
+    pub controle: Option<super::controle::ControleCompteClient>,
     /// Par mouvement : paiements de Dokos qui l'utilisent déjà.
     pub deja: Vec<Vec<DejaSaisi>>,
     /// Par mouvement : clients que ce payeur a déjà réglés.

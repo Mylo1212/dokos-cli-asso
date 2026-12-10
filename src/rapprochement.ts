@@ -1,11 +1,12 @@
 // Rapprochement des paiements, dans le panneau de l'assistant : grand livre
-// du compte des virements (les lignes à rapprocher, et le contrôle Dokos /
-// comptabilité) et suivi de scolarité, tous deux obligatoires ; les factures
+// du compte des virements (les lignes à rapprocher) et suivi de scolarité,
+// tous deux obligatoires, puis l'extrait du compte client ERP (facultatif,
+// contrôle du reste à payer face à Dokos) ; les factures
 // sont toutes celles à régler dans Dokos. Rust prépare un fichier d'import
 // « Paiements » à relire ; rien n'est écrit dans Dokos ici. L'import se fait
 // ensuite dans l'onglet Import.
 
-import { api, type ControleCompta, type FactureRapprochee, type ResultatRapprochement } from "./api";
+import { api, type ControleCompteClient, type FactureRapprochee, type ResultatRapprochement } from "./api";
 import { alerte, aujourdhui, bouton, caseACocher, champ, h, lienFichier, occupe, selection } from "./dom";
 import {
   assistantActif,
@@ -93,7 +94,7 @@ export function creerRapprochement(): HTMLElement {
   const zone = h("div", { "aria-live": "polite" });
   const grandLivre = choixFichier(
     "1. Grand livre de la comptabilité",
-    "Export du grand livre du compte des virements (CSV ou tableur) : ses virements sont rapprochés des factures à régler dans Dokos, après un contrôle Dokos / comptabilité.",
+    "Export du grand livre du compte des virements (CSV ou tableur) : ses virements sont rapprochés des factures à régler dans Dokos.",
     () => api.choisirGrandLivre(),
     zone,
     false,
@@ -104,6 +105,13 @@ export function creerRapprochement(): HTMLElement {
     () => api.choisirFichier(),
     zone,
     false,
+  );
+  const compteClient = choixFichier(
+    "3. Extrait du compte client ERP",
+    "Extrait de compte du client ERP (compte 411) de Cegid Loop, en PDF ou tableur : le reste à payer de chaque client y est comparé à celui de Dokos.",
+    () => api.choisirCompteClient(),
+    zone,
+    true,
   );
 
   const mois = h("select");
@@ -152,7 +160,7 @@ export function creerRapprochement(): HTMLElement {
       { id: "releve", libelle: "Lecture du grand livre" },
       { id: "factures", libelle: "Factures à régler dans Dokos" },
       { id: "existants", libelle: "Paiements déjà enregistrés" },
-      { id: "controle", libelle: "Contrôle Dokos / comptabilité" },
+      ...(compteClient.chemin() ? [{ id: "controle", libelle: "Contrôle du compte client ERP" }] : []),
       { id: "appariement", libelle: "Appariement" },
       ...(avecIa ? [{ id: "ia", libelle: "Corrections de l'IA", unite: "facture", ia: true }] : []),
       { id: "fichier", libelle: "Écriture du fichier" },
@@ -173,6 +181,7 @@ export function creerRapprochement(): HTMLElement {
           {
             grandLivre: cheminGrandLivre,
             suivi: cheminSuivi,
+            compteClient: compteClient.chemin() ?? "",
             mois: mois.value ? Number(mois.value) : null,
             modeDePaiement: mode.value,
             inclureAVerifier: inclure.input.checked,
@@ -196,6 +205,7 @@ export function creerRapprochement(): HTMLElement {
     ),
     grandLivre.racine,
     suivi.racine,
+    compteClient.racine,
     h("div", { class: "grille-etroite" }, champ("Mois réglé", mois), champ("Mode de paiement", mode)),
     inclure.label,
     ia.label,
@@ -240,32 +250,39 @@ function ligneFacture(f: FactureRapprochee): HTMLElement {
   );
 }
 
-/** Contrôle Dokos / comptabilité : le résumé, puis chaque constat (dans le fichier aussi). */
-function blocControle(c: ControleCompta): HTMLElement {
-  const ecarts = c.absentsDeDokos + c.brouillons + c.differents;
+/** Contrôle du compte client ERP : le résumé, puis chaque constat (dans le fichier aussi). */
+function blocControle(c: ControleCompteClient): HTMLElement {
+  const ecarts = c.restesDifferents + c.dusEnCompta + c.dusDansDokos + c.facturesDifferentes;
   const resume = [
-    `${c.concordants} règlement${c.concordants > 1 ? "s" : ""} de la comptabilité sur ${c.reglements} retrouvé${c.concordants > 1 ? "s" : ""} dans Dokos`,
-    c.absentsDeDokos > 0 ? `${c.absentsDeDokos} absent${c.absentsDeDokos > 1 ? "s" : ""} de Dokos` : "",
-    c.brouillons > 0 ? `${c.brouillons} en brouillon dans Dokos` : "",
-    c.absentsDeLaCompta > 0
-      ? `${c.absentsDeLaCompta} paiement${c.absentsDeLaCompta > 1 ? "s" : ""} de Dokos pas encore en comptabilité`
+    `${c.concordants} client${c.concordants > 1 ? "s" : ""} sur ${c.clients} au même reste à payer`,
+    c.restesDifferents > 0
+      ? `${c.restesDifferents} reste${c.restesDifferents > 1 ? "s" : ""} différent${c.restesDifferents > 1 ? "s" : ""}`
       : "",
-    c.differents > 0
-      ? `${c.differents} virement${c.differents > 1 ? "s" : ""} différent${c.differents > 1 ? "s" : ""} du relevé`
+    c.dusEnCompta > 0
+      ? `${c.dusEnCompta} dû${c.dusEnCompta > 1 ? "s" : ""} en comptabilité, soldé${c.dusEnCompta > 1 ? "s" : ""} dans Dokos`
       : "",
-    c.horsReleve > 0
-      ? `${c.horsReleve} virement${c.horsReleve > 1 ? "s" : ""} absent${c.horsReleve > 1 ? "s" : ""} du relevé`
+    c.dusDansDokos > 0
+      ? `${c.dusDansDokos} dû${c.dusDansDokos > 1 ? "s" : ""} dans Dokos, soldé${c.dusDansDokos > 1 ? "s" : ""} en comptabilité`
       : "",
-    c.autreCompte > 0
-      ? `${c.autreCompte} paiement${c.autreCompte > 1 ? "s" : ""} sur des virements d'un autre compte (non contrôlé${c.autreCompte > 1 ? "s" : ""})`
+    c.facturesDifferentes > 0 ? `${c.facturesDifferentes} au même reste sur des factures différentes` : "",
+    c.horsCompte > 0
+      ? `${c.horsCompte} client${c.horsCompte > 1 ? "s" : ""} de Dokos absent${c.horsCompte > 1 ? "s" : ""} du compte ERP (${montant(c.resteHorsCompte, "EUR")})`
       : "",
   ].filter(Boolean);
+  const notes = [...c.avertissements];
   return h(
     "div",
     {},
-    h("h3", {}, "Contrôle Dokos / comptabilité"),
+    h("h3", {}, "Contrôle du compte client ERP"),
+    h(
+      "p",
+      { class: "sans-marge" },
+      `Reste à payer : ${montant(c.resteCompta, "EUR")} en comptabilité, ${montant(c.resteDokos, "EUR")} dans Dokos pour ces clients.`,
+    ),
     h("p", { class: "sans-marge" }, resume.join(" · ") + "."),
-    ecarts === 0 && c.constats.length === 0 ? h("p", { class: "note" }, "Dokos et la comptabilité concordent.") : null,
+    ecarts === 0 && c.constats.length === 0
+      ? h("p", { class: "note" }, "Le compte client ERP et Dokos concordent.")
+      : null,
     c.constats.length > 0
       ? h(
           "details",
@@ -273,11 +290,12 @@ function blocControle(c: ControleCompta): HTMLElement {
           h(
             "summary",
             {},
-            `${c.constats.length} constat${c.constats.length > 1 ? "s" : ""} (onglet « Contrôle compta » du fichier)`,
+            `${c.constats.length} constat${c.constats.length > 1 ? "s" : ""} (onglet « Contrôle compte client » du fichier)`,
           ),
           ...c.constats.map((k) => h("p", { class: "reference" }, `${k.genre} — ${k.texte}`)),
         )
       : null,
+    ...notes.map((n) => h("p", { class: "note" }, n)),
   );
 }
 

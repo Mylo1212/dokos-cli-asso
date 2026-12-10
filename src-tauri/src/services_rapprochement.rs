@@ -1,7 +1,8 @@
 //! Rapprochement des paiements : grand livre du compte des virements + suivi
 //! de scolarité + toutes les factures à régler de Dokos → fichier d'import
-//! « Paiements » pré-rempli, à relire puis à importer. Dokos n'est que lu ;
-//! rien n'y est écrit ici.
+//! « Paiements » pré-rempli, à relire puis à importer. L'extrait du compte
+//! client ERP, s'il est fourni, sert au contrôle du reste à payer. Dokos n'est
+//! que lu ; rien n'y est écrit ici.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -75,9 +76,18 @@ pub fn rapprocher<D: Transport, I: Transport>(
     // Les lignes à rapprocher sont celles du grand livre : virements de la banque (BQ…) et
     // règlements déjà passés en comptabilité (REC), lus comme un extrait de compte.
     progression(ProgressionVue::etape("releve"));
-    let gl = controle::lire_grand_livre(grand_livre).map_err(texte)?;
     let releve = lire_releve(grand_livre).map_err(texte)?;
     avertissements.extend(releve.avertissements);
+    // Extrait du compte client ERP (facultatif) : lu d'emblée, pour qu'un mauvais fichier
+    // soit signalé avant de lire Dokos.
+    let compte_client = Path::new(demande.compte_client.trim());
+    let compte_client = if compte_client.as_os_str().is_empty() {
+        None
+    } else {
+        let extrait = controle::lire_compte_client(compte_client).map_err(texte)?;
+        avertissements.extend(extrait.avertissements);
+        Some(extrait.mouvements)
+    };
 
     progression(ProgressionVue::etape("factures"));
     let referentiel = Referentiel::lire(dokos, Cas::Paiements).map_err(texte)?;
@@ -101,13 +111,15 @@ pub fn rapprocher<D: Transport, I: Transport>(
         }
     };
 
-    // D'abord, le contrôle Dokos / comptabilité : ce que dit le grand livre face à Dokos.
-    progression(ProgressionVue::etape("controle"));
-    let controle = controle::controler(&gl, &existants, &releve.mouvements, &a_rapprocher);
+    // D'abord, le contrôle du compte client : le reste à payer de la comptabilité face à Dokos.
+    let controle = compte_client.map(|compte| {
+        progression(ProgressionVue::etape("controle"));
+        controle::controler(&compte, &a_rapprocher)
+    });
 
     progression(ProgressionVue::etape("appariement"));
     let mut r = Rapprochement::calculer_avec(releve.mouvements, a_rapprocher, Some(suivi), demande.mois, &existants);
-    r.controle = Some(controle);
+    r.controle = controle;
     let brouillons: Vec<&str> = r.deja.iter().flatten().filter(|s| s.brouillon).map(|s| s.paiement.as_str()).collect();
     if !brouillons.is_empty() {
         avertissements.push(format!(
@@ -250,25 +262,28 @@ fn vue(
     }
 }
 
-fn vue_controle(c: &controle::ControleCompta) -> ControleComptaVue {
-    ControleComptaVue {
-        comptes: c.comptes.clone(),
+fn vue_controle(c: &controle::ControleCompteClient) -> ControleCompteClientVue {
+    ControleCompteClientVue {
         du: c.du.map(|d| d.to_string()),
         au: c.au.map(|d| d.to_string()),
-        virements: c.virements,
-        reglements: c.reglements,
+        ecritures: c.ecritures,
+        clients: c.clients,
         concordants: c.concordants,
-        absents_de_dokos: c.nombre(GenreConstat::AbsentDeDokos),
-        brouillons: c.nombre(GenreConstat::Brouillon),
-        absents_de_la_compta: c.nombre(GenreConstat::AbsentDeLaCompta),
-        differents: c.nombre(GenreConstat::Different),
-        hors_releve: c.nombre(GenreConstat::HorsReleve),
-        autre_compte: c.autre_compte,
+        reste_compta: c.reste_compta,
+        reste_dokos: c.reste_dokos,
+        reste_hors_compte: c.reste_hors_compte,
+        posterieures: c.posterieures,
+        restes_differents: c.nombre(GenreConstat::ResteDifferent),
+        dus_en_compta: c.nombre(GenreConstat::DuEnComptaSoldeDansDokos),
+        dus_dans_dokos: c.nombre(GenreConstat::DuDansDokosSoldeEnCompta),
+        factures_differentes: c.nombre(GenreConstat::FacturesDifferentes),
+        hors_compte: c.nombre(GenreConstat::HorsCompteErp),
         constats: c
             .constats
             .iter()
             .map(|k| ConstatVue { genre: k.genre.libelle().to_owned(), texte: k.texte.clone() })
             .collect(),
+        avertissements: c.avertissements.clone(),
     }
 }
 
@@ -283,6 +298,7 @@ mod tests {
         DemandeRapprochement {
             grand_livre: grand_livre.display().to_string(),
             suivi: suivi.display().to_string(),
+            compte_client: String::new(),
             mois: None,
             mode_de_paiement: "Virement".into(),
             inclure_a_verifier: true,

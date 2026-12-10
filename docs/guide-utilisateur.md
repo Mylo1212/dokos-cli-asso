@@ -422,15 +422,7 @@ dans Dokos à cette étape.
    Compte, Journal, Date, Pièce, Libellé, Référence, Débit, Crédit). Ses
    virements de la banque (journal BQ…, au crédit) sont les lignes à
    rapprocher ; ses écritures du journal REC (au débit) sont les règlements
-   déjà passés en comptabilité. Il est d'abord confronté à Dokos : chaque
-   règlement REC doit avoir son paiement dans Dokos (même client, même
-   montant, à trois jours près), et chaque paiement validé de Dokos sur ce
-   compte et dans la période doit être passé en comptabilité. Un paiement de
-   Dokos dont la référence cite une pièce absente de ce grand livre (« BQ3 538
-   … ») porte sur un virement que la comptabilité range dans un autre compte :
-   il est compté à part et ne prend la place d'aucun autre virement. Ce sont
-   des constats : rien n'est corrigé, ils sont dans le panneau et l'onglet
-   « Contrôle compta » du fichier.
+   déjà passés en comptabilité.
 2. **Suivi de scolarité** (obligatoire) : le tableau tenu à la main, une ligne
    par famille (enfants, parents, puis pour chaque mois le montant et la date
    de réception). La colonne **Frais scolarité** donne la part mensuelle de
@@ -438,11 +430,29 @@ dans Dokos à cette étape.
    paie quoi, quel mois un virement règle, virement commun à deux parents. Il
    n'a pas besoin d'être à jour : un virement postérieur à la dernière date
    notée n'est pas une anomalie.
-3. **Mois réglé** : par défaut, le plus récent qui compte au moins trois
+3. **Extrait du compte client ERP** (facultatif) : l'extrait de compte du
+   client ERP (compte 411) imprimé depuis Cegid Loop, en PDF tel quel ou en
+   tableur (Date, Jal, Libellé, Réf., Débit, Crédit, Solde progressif). Il
+   sert au **contrôle du reste à payer** : pour chaque client du compte, ses
+   règlements (REC, OD…) soldent ses factures de la plus ancienne à la plus
+   récente, et ce qui reste dû est comparé au reste dû de ses factures dans
+   Dokos, au total puis facture par facture (même date, même reste). Le PDF
+   coupe la référence de la facture (« ACC-SINV-2026-01 ») : les factures
+   sont reconnues par le nom du client, la date et le montant ; un libellé
+   partiel (« VESPER » d'une OD) rejoint le client complet. Constats, du plus
+   grave au moins grave : **reste à payer différent**, **dû en comptabilité,
+   soldé dans Dokos**, **dû dans Dokos, soldé en comptabilité**, **même
+   reste, factures différentes**, puis **dû dans Dokos, absent du compte
+   ERP** (client sans écriture sur ce compte : ses factures peuvent être
+   passées sur un autre compte 411). Les factures de Dokos postérieures à la
+   dernière écriture de l'extrait ne sont pas encore en comptabilité : elles
+   ne sont pas contrôlées. Rien n'est corrigé : les constats sont dans le
+   panneau et l'onglet « Contrôle compte client » du fichier.
+4. **Mois réglé** : par défaut, le plus récent qui compte au moins trois
    factures (de vieux restes plus nombreux ne l'emportent pas sur le mois en
    cours).
    **Mode de paiement** : celui des paiements créés (« Virement » par défaut).
-4. **Préparer le fichier d'import**. Les étapes s'affichent au fur et à
+5. **Préparer le fichier d'import**. Les étapes s'affichent au fur et à
    mesure, avec le temps écoulé ; les corrections de l'IA ont leur barre
    (« facture n sur N ») et peuvent prendre quelques minutes : vous pouvez
    aller dans les autres onglets en attendant.

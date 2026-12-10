@@ -558,6 +558,19 @@ pub async fn creer_import(
 
 // --- Rapprochement des paiements ------------------------------------------------
 
+/// Extrait du compte client ERP de la comptabilité : PDF, CSV ou tableur.
+#[tauri::command]
+pub async fn choisir_compte_client() -> Resultat<Option<String>> {
+    bloquant(|| {
+        let dialogue = rfd::AsyncFileDialog::new()
+            .set_title("Extrait du compte client ERP")
+            .add_filter("Extrait de compte", &["pdf", "csv", "xlsx", "xls", "ods"]);
+        let choisi = tauri::async_runtime::block_on(dialogue.pick_file());
+        Ok(choisi.map(|f| f.path().display().to_string()))
+    })
+    .await
+}
+
 /// Grand livre du compte des virements, exporté de la comptabilité : CSV ou tableur.
 #[tauri::command]
 pub async fn choisir_grand_livre() -> Resultat<Option<String>> {
