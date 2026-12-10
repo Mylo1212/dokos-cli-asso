@@ -7,15 +7,8 @@
 // ensuite dans l'onglet Import.
 
 import { api, type ControleCompteClient, type FactureRapprochee, type ResultatRapprochement } from "./api";
-import { alerte, aujourdhui, bouton, caseACocher, champ, h, lienFichier, occupe, selection } from "./dom";
-import {
-  assistantActif,
-  enregistrerPreference,
-  ouvrirOnglet,
-  preference,
-  signaler,
-  surChangementAssistant,
-} from "./etat";
+import { alerte, aujourdhui, bouton, caseACocher, h, lienFichier, occupe } from "./dom";
+import { assistantActif, ouvrirOnglet, signaler, surChangementAssistant } from "./etat";
 import type { DemandeImport } from "./import";
 import { avecProgression, type EtapeProgression } from "./progression";
 import { dossierDe, montant, pluriel } from "./valeurs";
@@ -34,7 +27,8 @@ const MOIS = [
   "novembre",
   "décembre",
 ];
-const PREFERENCE_MODE = "rapprochement.mode";
+/** Mode de paiement des paiements créés ; le mois réglé est choisi par Rust (le plus récent des factures). */
+const MODE_DE_PAIEMENT = "Virement";
 /** Factures à vérifier montrées au plus dans le panneau (toutes sont dans le fichier). */
 const FACTURES_MONTREES = 20;
 
@@ -114,27 +108,6 @@ export function creerRapprochement(): HTMLElement {
     true,
   );
 
-  const mois = h("select");
-  mois.append(h("option", { value: "" }, "Le plus récent des factures"));
-  MOIS.forEach((m, i) => mois.append(h("option", { value: String(i + 1) }, m)));
-
-  const mode = selection(["Virement"]);
-  let modesCharges = false;
-  async function chargerModes() {
-    if (modesCharges) return;
-    try {
-      const modes = await api.modesDePaiement();
-      if (modes.length === 0) return;
-      modesCharges = true;
-      const voulu = preference(PREFERENCE_MODE, "Virement");
-      mode.replaceChildren(...modes.map((m) => h("option", { value: m }, m)));
-      mode.value = modes.find((m) => m === voulu) ?? modes.find((m) => /virement/i.test(m)) ?? modes[0] ?? "";
-    } catch {
-      // Liste lue plus tard ; « Virement » reste proposé et Rust le vérifie à l'import.
-    }
-  }
-  mode.addEventListener("change", () => enregistrerPreference(PREFERENCE_MODE, mode.value));
-
   const inclure = caseACocher("Mettre aussi dans le fichier les lignes à vérifier (en orange)", true);
   const ia = caseACocher("Laisser l'IA corriger les cas à vérifier (lignes en violet dans le fichier)", false);
   const majIa = () => {
@@ -182,8 +155,8 @@ export function creerRapprochement(): HTMLElement {
             grandLivre: cheminGrandLivre,
             suivi: cheminSuivi,
             compteClient: compteClient.chemin() ?? "",
-            mois: mois.value ? Number(mois.value) : null,
-            modeDePaiement: mode.value,
+            mois: null,
+            modeDePaiement: MODE_DE_PAIEMENT,
             inclureAVerifier: inclure.input.checked,
             ia: avecIa,
           },
@@ -206,13 +179,11 @@ export function creerRapprochement(): HTMLElement {
     grandLivre.racine,
     suivi.racine,
     compteClient.racine,
-    h("div", { class: "grille-etroite" }, champ("Mois réglé", mois), champ("Mode de paiement", mode)),
     inclure.label,
     ia.label,
     h("div", { class: "actions" }, preparer),
     zone,
   );
-  racine.addEventListener("rapprochement-affiche", () => void chargerModes());
   return racine;
 }
 
