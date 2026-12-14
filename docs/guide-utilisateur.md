@@ -322,14 +322,22 @@ Le circuit du mois, en six étapes :
 1. **Rapprochement bancaire dans Cegid Loop** : tous les virements reçus sont
    bien présents.
 2. **Import des factures** du mois dans Dokos, avec Import › Factures.
-3. Dans Cegid Loop, les virements sont passés sur un **compte d'attente 511X**.
+3. Dans Cegid Loop, les virements des parents, qui tombent par défaut dans le
+   **compte d'attente 471**, sont réaffectés au **5114** (ou par une règle).
 4. **Rapprochement des paiements** dans l'assistant de Dokos Asso : le grand
-   livre du compte 511X et le suivi de scolarité donnent le fichier d'import
+   livre du compte 5114 et le suivi de scolarité donnent le fichier d'import
    Paiements. Quand l'outil n'est pas sûr
    (ligne orange), vous corrigez l'import à la main.
 5. **Export du grand livre** : factures et paiements entrent dans Cegid Loop.
 6. **Lettrage par les références** dans Cegid Loop : chaque facture retrouve
    son paiement ; c'est la vérification ultime.
+
+Chaque étape donne aussi la marche à suivre : téléchargement de l'extrait
+Crédit Mutuel, menus de Cegid Loop (balance du 5123, grand livre du 5114,
+import des écritures, lettrage du 5114 puis du 411 ERP), fichiers sur
+Nextcloud (modèle d'import, suivi de scolarité). Les étapes 2, 4 et 5, faites
+dans Dokos Asso, se cliquent : elles ouvrent Import › Factures, le
+rapprochement de l'assistant et l'export du grand livre.
 
 Le détail de l'export et de l'import :
 

@@ -1927,6 +1927,38 @@ label.case {
   line-height: 1.45;
 }
 
+.circuit-etape.cliquable {
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.circuit-etape.cliquable:hover {
+  border-color: var(--teinte);
+  box-shadow: 0 0 0 1px var(--teinte), var(--ombre);
+}
+
+.circuit-procedure {
+  margin: 10px 0 0;
+  padding: 10px 0 0 18px;
+  border-top: 1px dashed var(--bordure);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.circuit-procedure li + li {
+  margin-top: 6px;
+}
+
+.circuit-procedure .parcours {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--teinte-douce);
+  color: var(--teinte);
+  font-weight: 600;
+}
+
 .circuit-etape .actions {
   margin-top: auto;
   padding-top: 12px;

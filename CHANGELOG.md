@@ -8,6 +8,15 @@ construction des installateurs (voir `.github/workflows/release.yml`).
 
 ### Ajouté
 
+- **Tutoriel : la marche à suivre dans chaque étape du circuit du mois.**
+  Sous chaque case, les consignes concrètes : extrait Crédit Mutuel, menus de
+  Cegid Loop (balance du 5123, grand livre du 5114, import des écritures
+  personnalisées, lettrage du 5114 puis du 411 ERP par les références),
+  fichiers Nextcloud (modèle d'import, suivi de scolarité), compte client ERP
+  en PDF. L'étape 3 décrit les virements des parents réaffectés du compte
+  d'attente 471 au 5114. Les étapes faites dans Dokos Asso (2, 4 et 5) se
+  cliquent en entier pour ouvrir le bon endroit.
+
 - **Rapprochement : contrôle du compte client ERP.** Le contrôle Dokos /
   comptabilité (règlements REC du grand livre) est remplacé par un contrôle
   de cohérence du **reste à payer** : l'extrait de compte du client ERP

@@ -1,7 +1,7 @@
 // Onglet Tutoriel : pourquoi tout passe par Excel entre Dokos et Cegid Loop.
 // Excel au centre (on prépare dans un tableau, Dokos Asso vérifie et
 // transmet), le circuit du mois entre Cegid Loop et Dokos (rapprochement
-// bancaire, factures, compte d'attente 511X, rapprochement des paiements,
+// bancaire, factures, virements du 471 au 5114, rapprochement des paiements,
 // grand livre, lettrage), un avant/après, puis un exemple suivi de bout en
 // bout : le modèle Factures rempli, et les lignes du grand livre qu'il donne
 // une fois les factures validées. Rien n'est lu dans Dokos : les exemples
@@ -77,13 +77,20 @@ function hero(): HTMLElement {
 
 // --- Le circuit du mois ---
 
+/** Un bout de consigne : du texte, ou un chemin de menus (« A › B › C »). */
+type Morceau = string | { chemin: string[] };
+
 interface EtapeCircuit {
   outil: "Cegid Loop" | "Dokos Asso";
   icone: NomIcone;
   titre: string;
   texte: string;
+  /** Comment faire, concrètement : une consigne par puce. */
+  procedure: Morceau[][];
   action?: { libelle: string; faire: () => void };
 }
+
+const NEXTCLOUD_VENTES = ["RAF ASSO", "1 COMPTABILITE", "7 PRODUITS", "1 VENTES", "2026"];
 
 const CIRCUIT: EtapeCircuit[] = [
   {
@@ -92,6 +99,18 @@ const CIRCUIT: EtapeCircuit[] = [
     titre: "Rapprochement bancaire",
     texte:
       "Chaque mois, rapprochez le relevé de banque dans Cegid Loop : vous êtes sûr que tous les virements reçus sont présents.",
+    procedure: [
+      [
+        "Téléchargez l'extrait de compte Crédit Mutuel : ",
+        { chemin: ["Services", "Documents et contrats", "Extrait de compte"] },
+        ".",
+      ],
+      [
+        "Dans Cegid Loop : ",
+        { chemin: ["Comptabilité", "État", "Balance", "Générale"] },
+        ", compte de 5123 à 5123, date de fin = date de fin de l'extrait de compte.",
+      ],
+    ],
   },
   {
     outil: "Dokos Asso",
@@ -99,6 +118,14 @@ const CIRCUIT: EtapeCircuit[] = [
     titre: "Import des factures",
     texte:
       "Les factures du mois entrent dans Dokos par l'import Factures : un modèle rempli, vérifié ligne par ligne, créé en brouillon, puis validé dans Dokos.",
+    procedure: [
+      ["Importez les factures du mois dans Dokos avec Dokos Asso."],
+      [
+        "Modèle d'import sur Nextcloud : ",
+        { chemin: [...NEXTCLOUD_VENTES, "Import dokos MM_AAAA.xlsx"] },
+        " (MM_AAAA : mois et année des factures).",
+      ],
+    ],
     action: {
       libelle: "Import › Factures",
       faire: () => {
@@ -110,16 +137,36 @@ const CIRCUIT: EtapeCircuit[] = [
   {
     outil: "Cegid Loop",
     icone: "archive",
-    titre: "Virements en compte d'attente 511X",
+    titre: "Virements : du compte d'attente 471 au 5114",
     texte:
-      "Dans Cegid Loop, les virements reçus sont passés sur un compte d'attente 511X, le temps de savoir quelle facture chacun règle.",
+      "Dans Cegid Loop, les virements des parents tombent par défaut dans le compte d'attente 471. On les regroupe sur le 5114, le temps de savoir quelle facture chacun règle.",
+    procedure: [
+      ["Réaffectez chaque virement des parents du 471 au 5114, ou créez une règle pour que ce soit automatique."],
+    ],
   },
   {
     outil: "Dokos Asso",
     icone: "assistant",
     titre: "Rapprochement des paiements",
     texte:
-      "L'assistant rapproche l'extrait du compte 511X des factures (avec le suivi de scolarité si besoin) et génère le fichier d'import Paiements. Quand il n'est pas sûr, la ligne est en orange : vous la corrigez à la main avant d'importer.",
+      "L'assistant rapproche l'extrait du compte 5114 des factures (avec le suivi de scolarité si besoin) et génère le fichier d'import Paiements. Quand il n'est pas sûr, la ligne est en orange : vous la corrigez à la main avant d'importer.",
+    procedure: [
+      [
+        "Extrayez le grand livre du compte 5114. Sur Cegid Loop : ",
+        { chemin: ["Comptabilité", "Exports", "Grand livre général"] },
+        ", compte de 5114 à 5114.",
+      ],
+      [
+        "Récupérez le « Suivi scolarité » d'Elise sur Nextcloud : ",
+        { chemin: [...NEXTCLOUD_VENTES, "Suivi Scolarité 2026 2027.ods"] },
+        " (ou une version plus à jour).",
+      ],
+      [
+        "Facultatif, pour une comparaison automatique avec Dokos : le compte client ERP. ",
+        { chemin: ["Comptabilité", "Clients", "ERP"] },
+        ", puis Imprimer en PDF (en haut à droite).",
+      ],
+    ],
     action: { libelle: "Ouvrir le rapprochement", faire: () => signaler<string>("dokos:assistant", "rapprochement") },
   },
   {
@@ -128,6 +175,10 @@ const CIRCUIT: EtapeCircuit[] = [
     titre: "Export du grand livre",
     texte:
       "Factures et paiements validés dans Dokos sortent dans le grand livre, au format d'import : ils entrent dans Cegid Loop sans ressaisie.",
+    procedure: [
+      ["Dans Dokos Asso : onglet Export (factures de vente, règlements et dons)."],
+      ["Import sur Cegid Loop : ", { chemin: ["Comptabilité", "Imports", "Écritures", "Personnalisées"] }, "."],
+    ],
     action: {
       libelle: "Exporter le grand livre",
       faire: () => {
@@ -142,6 +193,18 @@ const CIRCUIT: EtapeCircuit[] = [
     titre: "Lettrage par les références",
     texte:
       "Les comptes clients sont lettrés grâce aux références des paiements : chaque facture retrouve son virement. C'est la vérification ultime.",
+    procedure: [
+      [
+        "Lettrez d'abord le 5114 : ",
+        { chemin: ["Comptabilité", "Consultation des comptes généraux", "5114"] },
+        ", sélectionnez les écritures puis lettrez.",
+      ],
+      [
+        "Puis lettrez le 411 ERP par les références : ",
+        { chemin: ["Comptabilité", "Clients", "ERP", "Compte"] },
+        " (au milieu en haut), lettrer par référence.",
+      ],
+    ],
   },
 ];
 
@@ -151,9 +214,15 @@ function circuit(): HTMLElement {
     { class: "circuit" },
     ...CIRCUIT.map((e, i) => {
       const teinte: Teinte = e.outil === "Cegid Loop" ? "cegid" : "excel";
-      return h(
+      const classes = [
+        "circuit-etape",
+        teinte,
+        i === CIRCUIT.length - 1 ? "ultime" : "",
+        e.action ? "cliquable" : "",
+      ].filter(Boolean);
+      const etape = h(
         "li",
-        { class: `circuit-etape ${teinte}${i === CIRCUIT.length - 1 ? " ultime" : ""}` },
+        { class: classes.join(" "), title: e.action ? `Ouvrir : ${e.action.libelle}` : undefined },
         h(
           "div",
           { class: "circuit-entete" },
@@ -163,8 +232,33 @@ function circuit(): HTMLElement {
         ),
         h("h3", {}, e.titre),
         h("p", {}, e.texte),
+        h(
+          "ul",
+          { class: "circuit-procedure" },
+          ...e.procedure.map((consigne) =>
+            h(
+              "li",
+              {},
+              ...consigne.map((m) =>
+                typeof m === "string" ? m : h("span", { class: "parcours" }, m.chemin.join(" › ")),
+              ),
+            ),
+          ),
+        ),
         e.action ? h("div", { class: "actions" }, bouton(e.action.libelle, "discret", e.action.faire)) : null,
       );
+      // Une étape faite dans Dokos Asso se clique en entier : elle mène au
+      // bon endroit, comme son bouton (le seul accessible au clavier). Un
+      // clic qui termine une sélection (copier un chemin) ne déclenche rien.
+      const action = e.action;
+      if (action) {
+        etape.addEventListener("click", (ev) => {
+          if ((ev.target as HTMLElement).closest("button")) return;
+          if (window.getSelection()?.toString()) return;
+          action.faire();
+        });
+      }
+      return etape;
     }),
   );
 }
